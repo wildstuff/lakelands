@@ -1,7 +1,7 @@
-//! What the readers of 0.19.0, 0.20.0 and 0.22.0 share, as those releases
-//! have it in `crates/lakelands-engine-sqlite/src/log.rs`, kept fixed
-//! here: the shape of an index line and the segments it reads them from;
-//! and 0.22.0's check of the active segment's last group, [`whole`].
+//! The reader of 0.22.0 as that release has it in
+//! `crates/lakelands-engine-sqlite/src/log.rs`, kept fixed here: the shape
+//! of an index line, the segments it reads them from and its check of the
+//! active segment's last group, [`whole`].
 
 #![allow(dead_code)]
 

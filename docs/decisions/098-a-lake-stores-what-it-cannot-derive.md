@@ -90,7 +90,9 @@ the append that makes a lake.
   first and last events; the first line of a lake of 23 is plain and says 23.
   Reckoned until F3 proves it the way `read_by_0_19_0.rs` proved it for 0.19.0: a
   0.22.x binary refuses by `LogFormat`, and never calls the lake damaged. A crash's
-  tail is that test's to try.
+  tail is that test's to try. (`read_by_0_19_0.rs` was removed in 0.46.0, as was
+  0.20.0's reader: 0.22.x is the last release before this record's format cut, and
+  `read_by_0_22_0.rs` stays.)
 - **zlib, level 6.** `verify.py` stays on a language's standard library and the
   writer takes no C. zstd is 15 B a tick smaller and level with zlib on a general
   record (measured below), which does not pay for a verifier's dependency.
@@ -525,6 +527,9 @@ Lines at `48383421`, read and counted; F2 measures them.
 | `tests/read_by_0_19_0.rs`, kept for 0.22 in less | | 150 |
 | other checks and tests | | 300 |
 | **In the core's budgets** | **599** | **2 498** |
+
+`tests/read_by_0_19_0.rs` was removed in 0.46.0, and `read_by_0_20_0.rs` with it:
+0.22.x is the last release before the format cut.
 
 Outside them: about 190 lines of `lakelands upgrade` in the CLI, 2.2 MB of kept lakes
 and vectors, and 19 conformance rows. `docs/log-format/vectors/22/verify.py`, 1 139

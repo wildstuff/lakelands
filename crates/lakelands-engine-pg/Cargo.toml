@@ -15,7 +15,6 @@ lakelands-core.workspace = true
 # SQLite; the store runs engine work on the blocking pool.
 postgres = "0.19"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread"] }
