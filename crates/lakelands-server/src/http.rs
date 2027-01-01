@@ -58,7 +58,7 @@ use lakelands_api::seam::{Credential, PrincipalResolver};
 use lakelands_api::{LakeStore, Principal, WriteContext};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, mpsc};
 
 use crate::borrowed::Lending;
@@ -358,7 +358,7 @@ impl HttpServer {
     /// error naming the peer.
     pub async fn run(self) -> io::Result<()> {
         loop {
-            let (stream, peer) = self.listener.accept().await?;
+            let (stream, peer) = accept(&self.listener).await?;
             let state = self.state.clone();
             tokio::spawn(async move {
                 // A connection's count lives as long as it does.
@@ -374,6 +374,16 @@ impl HttpServer {
             });
         }
     }
+}
+
+/// The door's next connection, with `TCP_NODELAY` set: an answer that
+/// leaves in two writes, as a streamed ingest's does, would otherwise wait
+/// for the client's delayed acknowledgement between them. A socket that
+/// refuses the option is served without it.
+async fn accept(listener: &TcpListener) -> io::Result<(TcpStream, SocketAddr)> {
+    let (stream, peer) = listener.accept().await?;
+    let _ = stream.set_nodelay(true);
+    Ok((stream, peer))
 }
 
 /// A JSON reply, whole.
