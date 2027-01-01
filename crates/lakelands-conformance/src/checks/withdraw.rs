@@ -27,7 +27,7 @@ check!(
 
 check!(
     WITHDRAWN_SHARED = a_shared_field_is_withdrawn_once_nothing_names_it,
-    "027, extended (lakelands#2332): a shared field a field of a type or of a relation's link, a verb's payload, a function's input or a setting is of, a host vocabulary's type's field among them, is refused `withdrawn_in_use`, naming the shared field and that reader; so is a function such a type computes a field by, appending nothing, at the link type too once the relation is gone, and as a proposal is made; one nothing reads is withdrawn, gone from `describe` and there as of before; withdrawn again, or never declared, it is refused `withdrawn_undeclared`; declared again, of another kind and scale, its version continues and a field of it takes a value by the new ones",
+    "027, extended (lakelands#2332): a shared field a field of a type or of a relation's link, a verb's payload, a function's input or a setting is of, a host vocabulary's type's field among them, is refused `withdrawn_in_use`, naming the shared field and that reader; so is a function such a type computes a field by, appending nothing, at the link type too once the relation is gone, and as a proposal is made; one nothing reads is withdrawn, gone from `describe` and there as of before; withdrawn again, or never declared, it is refused `withdrawn_undeclared`; declared again, of another kind and scale, its version continues and a field of it takes a value by the new ones; one nothing reads is withdrawn by `propose` and its accept; one only a type its author is not shown reads is not granted to that author, naming no reader, where the owner is told it",
     reopens
 );
 
@@ -510,9 +510,8 @@ async fn a_type_with_an_open_quarantined_record_is_not_withdrawn(store: Store) -
         let cat = &l.cat;
         async move { cat.propose(&who, write, "unused".into()).await }
     };
-    let held = |by: &str| {
-        json!({"code": "withdrawn_in_use", "kind": "type", "name": "invoice", "by": by})
-    };
+    let held =
+        |by: &str| json!({"code": "withdrawn_in_use", "kind": "type", "name": "invoice", "by": by});
     let by = "its open quarantined records";
     let untold = [
         ("a caller not holding `ingest`", &unfed),
@@ -1331,7 +1330,9 @@ fn shared(name: &str, of: &str) -> FieldDecl {
 async fn a_shared_field_is_withdrawn_once_nothing_names_it(store: Store, reopen: Reopen) -> Held {
     let l = Lake::of(store.as_ref());
     let Lake { cat, own } = &l;
-    let names = ["money", "toll", "tip", "rate", "cap", "duty", "spare"];
+    let names = [
+        "money", "toll", "tip", "rate", "cap", "duty", "spare", "idle", "veiled",
+    ];
     for name in names {
         let vt = value_type(name, StorageKind::Number);
         cat.declare(own, Declaration::ValueType(vt))
@@ -1445,5 +1446,62 @@ async fn a_shared_field_is_withdrawn_once_nothing_names_it(store: Store, reopen:
         x == Some(json!("1.3")),
         "a field of `spare` declared again must be kept at its new scale: {x:?}"
     );
+    let write = ProposedWrite::Declare {
+        declarations: vec![withdraw(kind, "idle")],
+        plan: None,
+    };
+    let proposed = cat.propose(own, write, "unused".into()).await;
+    let Outcome::Proposed { proposal, .. } = proposed.must("proposing to withdraw `idle`")? else {
+        return Err(Failure::new("the withdrawal of `idle` must be proposed"));
+    };
+    let before = store.head().await.must("reading the head")?;
+    let accepted = cat.accept(&reviewer(store.as_ref(), true), &proposal).await;
+    accepted.must("accepting the withdrawal of `idle`")?;
+    let events = events_after(store.as_ref(), before).await?;
+    let Some(at) = events
+        .iter()
+        .find(|e| {
+            matches!(
+                &e.body,
+                EventBody::Declared {
+                    declaration: Declaration::Withdraw(_),
+                    ..
+                }
+            )
+        })
+        .map(|e| e.position)
+    else {
+        return Err(Failure::new("the accept must declare the withdrawal"));
+    };
+    gone_since(&l, kind, "idle", at).await?;
+    l.declare(type_decl("secret", vec![shared("x", "veiled")]))
+        .await?;
+    let mut grants = Grants {
+        default: Access::Read,
+        schema: true,
+        restricted: true,
+        ..Grants::default()
+    };
+    let hidden = TypeGrants {
+        default: Some(Access::None),
+        ..TypeGrants::default()
+    };
+    grants.types.insert(TypeName::from("secret"), hidden);
+    let blind = principal(store.as_ref(), PrincipalKind::Human, "blind", grants);
+    let before = store.head().await.must("reading the head")?;
+    let answer = cat.declare(&blind, withdraw(kind, "veiled")).await;
+    let what = "withdrawing a shared field whose only reader is not shown";
+    let e = answer.must_fail(what)?;
+    let wire = serde_json::to_string(&e).doing("serialising the refusal")?;
+    ensure!(
+        reason(&e) == Some(&Refusal::NotGranted) && !wire.contains("secret"),
+        "{what} must be not granted, naming no reader: {wire}"
+    );
+    ensure!(
+        store.head().await.must("reading the head")? == before,
+        "{what} must append nothing"
+    );
+    let told = in_use("veiled", "the field `x` of `secret`");
+    refused_each(&l, store.as_ref(), vec![told]).await?;
     Ok(())
 }
