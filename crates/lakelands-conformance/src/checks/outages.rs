@@ -38,7 +38,7 @@ fn people(n: u32) -> Vec<SourceRecord> {
 }
 
 /// Fails unless `answer` is the act stopped at `head`.
-fn stopped<T: std::fmt::Debug>(answer: Result<T, Error>, head: Position) -> Held {
+pub(super) fn stopped<T: std::fmt::Debug>(answer: Result<T, Error>, head: Position) -> Held {
     let Err(e) = answer else {
         fail!("the act was to stop in a later turn; it answered {answer:?}");
     };
@@ -193,10 +193,11 @@ async fn retiring(store: Store, given: Given, act: &str) -> Held {
 /// each failed answer to the log: one whose write is in it says `All`,
 /// one whose write is not says `Nothing`. Answers how many said
 /// `AnsweredNot`.
-async fn each_view_fails<P, Ready, F, Fut>(
+async fn each_view_fails<T: std::fmt::Debug, P, Ready, F, Fut>(
     l: &Lake,
     store: &dyn LakeStore,
     fails: &Fails,
+    over: Option<&str>,
     mut ready: P,
     mut write: F,
 ) -> Result<u32, Failure>
@@ -204,23 +205,36 @@ where
     P: FnMut() -> Ready,
     Ready: Future<Output = Held>,
     F: FnMut(u32) -> Fut,
-    Fut: Future<Output = lakelands_api::Result<Outcome>>,
+    Fut: Future<Output = lakelands_api::Result<T>>,
 {
     let mut unanswered = 0;
     for n in 0..200 {
         ready().await?;
         let before = head(store).await?;
-        fails[16].store(n, Ordering::SeqCst);
-        fails[14].store(1, Ordering::SeqCst);
+        // Over no view, the views are counted from the act's append: the
+        // ones before it grow with each act the log holds.
+        if over.is_some() {
+            fails[16].store(n, Ordering::SeqCst);
+            fails[14].store(1, Ordering::SeqCst);
+        } else {
+            fails[22].store(n + 1, Ordering::SeqCst);
+        }
         let answer = write(n).await;
-        let reached = fails[14].load(Ordering::SeqCst) == 0;
+        let reached =
+            fails[22].swap(0, Ordering::SeqCst) == 0 && fails[14].load(Ordering::SeqCst) == 0;
         fails[14].store(0, Ordering::SeqCst);
         fails[16].store(0, Ordering::SeqCst);
         // A write of its own folds what the failed one left unfolded, so
         // the feed reaches it, and drops the description the lake keeps.
-        let (name, id) = (format!("after{n}"), field("id", StorageKind::Text));
-        l.declare(view_of(&name, "person", &["id"], vec![id], &[]))
-            .await?;
+        if let Some(over) = over {
+            let (name, id) = (format!("after{n}"), field("id", StorageKind::Text));
+            l.declare(view_of(&name, over, &["id"], vec![id], &[]))
+                .await?;
+        } else {
+            // A view per turn would give an act that restates each view
+            // ever more of them: a record fed folds it as well.
+            ready().await?;
+        }
         if let Err(e) = answer {
             let mut events = events_after(store, before).await?;
             events.pop();
@@ -234,6 +248,10 @@ where
                 "a write failed at its view {n}, the log moving {before} to {after}, must \
                  answer {told:?}: it answered {e:?}"
             );
+            ensure!(
+                over.is_some() || told == Written::Nothing || e.send_again() == SendAgain::AsIs,
+                "an act in the log and not done is finished by repeating it: {e:?}"
+            );
             if matches!(&e, Error::Unavailable { situation }
                 if matches!(**situation, Situation::AnsweredNot { at, .. } if at > before && at <= after))
             {
@@ -244,7 +262,9 @@ where
                 unanswered += 1;
             }
         }
-        if !reached {
+        // Over no view, the act's views after its append grow with the
+        // log it restates, so the sweep stops at its first two dozen.
+        if !reached || (over.is_none() && n == 23) {
             return Ok(unanswered);
         }
     }
@@ -276,7 +296,7 @@ async fn a_write_whose_answer_fails_after_its_append_says_it_is_in_the_log(
     )
     .await?;
     let ready = || async { Ok(()) };
-    let unanswered = each_view_fails(&l, store.as_ref(), &fails, ready, |n| {
+    let unanswered = each_view_fails(&l, store.as_ref(), &fails, Some("person"), ready, |n| {
         let (cat, who) = (l.cat.clone(), l.own.clone());
         async move {
             let key = format!("p{n}");
@@ -319,7 +339,7 @@ async fn a_setting_whose_build_fails_says_it_is_in_the_log(store: Store, given: 
         }
         Ok(())
     };
-    let unanswered = each_view_fails(&l, store.as_ref(), &fails, ready, |_| {
+    let unanswered = each_view_fails(&l, store.as_ref(), &fails, Some("person"), ready, |_| {
         let (cat, who) = (l.cat.clone(), l.own.clone());
         async move {
             let setting = json!({"key": kept, "value": true});
@@ -330,4 +350,38 @@ async fn a_setting_whose_build_fails_says_it_is_in_the_log(store: Store, given: 
     .await?;
     ensure!(unanswered > 0, "no view of the build was reached");
     Ok(())
+}
+
+check! { OUTAGE_ERASE_VIEWS = an_erase_failed_after_its_append_says_it_is_in_the_log, "099 (lakelands#2395): an erase of a record, failed at each view of the projection it makes from its append on, answers `Written::All` and `SendAgain::AsIs`", given }
+
+async fn an_erase_failed_after_its_append_says_it_is_in_the_log(
+    store: Store,
+    given: Given,
+) -> Held {
+    let fails: Fails = Arc::default();
+    let store = faulty(store, &given, &fails).await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(super::erasable::person()).await?;
+    let (l, mut fed) = (&l, 0);
+    let ready = move || {
+        fed += 1;
+        let record = people(fed).split_off(fed as usize - 1);
+        async move {
+            l.ingest("crm", record)
+                .await
+                .must("feeding a record")
+                .map(drop)
+        }
+    };
+    let store = store.as_ref();
+    each_view_fails(l, store, &fails, None, ready, |n| async move {
+        let one = Selection::Record {
+            ty: "person".into(),
+            key: format!("p{n}").into(),
+            field: None,
+        };
+        store.erase_values(&one, false, None, false).await
+    })
+    .await
+    .map(drop)
 }

@@ -1068,7 +1068,7 @@ catalog! {
         /// An act of erasure is in the log through a position, and destroying its keys or restating the projection after it failed.
         ActUnfinished { at: Position, cause: Box<Error> } => "the act is in the log through position {at}, and finishing it failed: {cause}; until it is finished its keys may be kept and the projection may hold what it erased, so repeat the act as it was, which appends nothing again, or open the lake for writing: either finishes it",
         /// An act of erasure made in parts is in the log through a position, and its later parts are not.
-        ActStopped { at: Position, cause: Box<Error> } => "the act is in the log in part, through position {at}, and it stopped before the rest: {cause}; repeat the act as it was, which takes it up and appends only the rest",
+        ActStopped { at: Position, cause: Box<Error> } => "the act is in the log in part, through position {at}, and it stopped before the rest: {cause}; clear what that names, then repeat the act as it was, which takes it up and appends only the rest",
         /// A write is in the log at a position, and making its answer failed.
         AnsweredNot { at: Position, cause: Box<Error> } => "the write is in the log at position {at}, and making its answer failed: {cause}; a write is sent again only under its idempotency key",
         /// The lake's names moved while the write waited; send it again.

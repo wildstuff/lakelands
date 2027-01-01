@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use lakelands_api::error::{Case, Missing};
+use lakelands_api::error::{Case, Missing, Situation};
 use lakelands_api::event::EventBody;
 use lakelands_api::id::KeyId;
 use lakelands_api::quarantine::ClosedWhy;
@@ -142,13 +142,34 @@ pub(crate) fn erase(
     for (source, k) in &apart {
         lake.keys.doom(source, std::slice::from_ref(k));
     }
-    let appended = lake.append(w, drafts)?;
-    lake.destroy_apart_of(&apart, appended.last().map_or(at, |e| e.position))?;
-    let view = lake.engine.view(None)?;
-    let mut restate = lake.restate_for_act(view.as_ref(), &act)?;
-    drop(view);
-    while let crate::lake::scrub::Stepped::More = lake.step_act(w, &mut restate, at)? {}
-    let last = appended.last().map_or(at, |e| e.position);
+    // Once the act is in the log, whatever stops the rest of it says so.
+    let mut logged = None;
+    let (appended, last) = (|| {
+        let appended = lake.append(w, drafts)?;
+        let last = appended.last().map_or(at, |e| e.position);
+        logged = Some(last);
+        lake.destroy_apart_of(&apart, last)?;
+        let view = lake.engine.view(None)?;
+        let mut restate = lake.restate_for_act(view.as_ref(), &act)?;
+        drop(view);
+        while let crate::lake::scrub::Stepped::More = lake.step_act(w, &mut restate, at)? {}
+        Ok((appended, last))
+    })()
+    .map_err(|cause: Error| {
+        // An append that landed unfolded names the position itself.
+        let at = match cause.situation() {
+            Some(Situation::ActUnfinished { .. }) => None,
+            Some(Situation::NotFolded { from, .. }) => Some(*from),
+            _ => logged,
+        };
+        match at {
+            Some(at) => {
+                let cause = Box::new(cause);
+                Error::unavailable(Situation::ActUnfinished { at, cause })
+            }
+            None => cause,
+        }
+    })?;
     report.position = last;
     report.log_events = last.0;
     report.report_id = token;

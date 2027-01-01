@@ -1262,6 +1262,7 @@ pub const ALL: &[Check] = &[
     outages::OUTAGE_FORGET_LATER_TURN,
     outages::OUTAGE_WRITE_DESCRIBED,
     outages::OUTAGE_SETTING_BUILD,
+    outages::OUTAGE_ERASE_VIEWS,
     sealed_apart::OUTAGE_APART_KEY,
     sealed_apart::OUTAGE_APART_ERASE,
     ingest::REFERENCE_WITH_NUL,

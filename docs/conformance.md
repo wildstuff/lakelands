@@ -1677,6 +1677,7 @@ belongs in the suite, not beside one engine:
 - `a_forgetting_failed_in_a_later_turn_says_it_is_in_the_log_in_part` — 099 (lakelands#2395): a forgetting in parts of one whose second turn's append fails answers `ActStopped` through the head, `Written::Part`; repeated it retires the rest alone, each record once
 - `a_write_whose_answer_fails_after_its_append_says_it_is_in_the_log` — 016 (lakelands#2395): a write that fires a trigger, failed at each view of the projection it makes in turn, answers `Written::All` wherever its event is in the log, `AnsweredNot` where naming what it set off failed
 - `a_setting_whose_build_fails_says_it_is_in_the_log` — 016 (lakelands#2395): a `view_kept.<view>` setting on a view with records, failed at each view of the projection it makes in turn, answers `Written::All` wherever its event is in the log, `AnsweredNot` where the build after it failed
+- `an_erase_failed_after_its_append_says_it_is_in_the_log` — 099 (lakelands#2395): an erase of a record, failed at each view of the projection it makes from its append on, answers `Written::All` and `SendAgain::AsIs`
 
 **aging**
 
