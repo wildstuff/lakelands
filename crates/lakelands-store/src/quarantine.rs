@@ -470,13 +470,10 @@ impl Call<'_> {
             return Err(not_found());
         }
         if let Some(close) = q.closed {
-            // A close whose key was not destroyed is finished by its repeat.
-            for act in crate::remove::listed(self.lake, view.as_ref())? {
-                if matches!(&act.selection, lakelands_api::write::Selection::Quarantined(of) if of == id)
-                {
-                    self.lake.destroy_apart_of(&act.apart_keys(), act.at)?;
-                }
-            }
+            // A close left unfinished is finished by its repeat.
+            drop(view);
+            let of = lakelands_api::write::Selection::Quarantined(id.clone());
+            crate::erase::finish_repeat(self.lake, &mut w, &of)?;
             return Ok(close);
         }
         drop(view);

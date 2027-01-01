@@ -451,6 +451,14 @@ fn situations() -> Vec<(Situation, SendAgain, Written)> {
         ),
         (T::ActUnfinished { at, cause: cause() }, S::AsIs, W::All),
         (T::ActStopped { at, cause: cause() }, S::AsIs, W::Part),
+        (
+            T::ActStopped {
+                at,
+                cause: Box::new(down(T::Unsynced)),
+            },
+            S::AfterChange,
+            W::Part,
+        ),
         (T::AnsweredNot { at, cause: cause() }, S::UnderKey, W::All),
         (T::Moved, S::AsIs, W::Nothing),
         (T::TypesMoved, S::AsIs, W::Nothing),

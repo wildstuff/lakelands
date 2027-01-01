@@ -8,6 +8,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
+use lakelands_api::error::Case;
 use lakelands_api::error::lock;
 use lakelands_api::event::Sealed;
 use lakelands_api::id::KeyId;
@@ -692,7 +693,7 @@ async fn a_dismissal_whose_key_is_not_destroyed_leaves_the_lake_writable(
     Ok(())
 }
 
-check! { OUTAGE_APART_ERASE = an_erase_whose_key_is_not_destroyed_is_finished_by_its_repeat, "065 (lakelands#2395): an erase of a record sealed apart whose key store fails to destroy its key answers `ActUnfinished` through the head, and repeating it destroys the key", reopens }
+check! { OUTAGE_APART_ERASE = an_erase_whose_key_is_not_destroyed_is_finished_by_its_repeat, "065 (lakelands#2395): an erase of a record sealed apart whose key store fails to destroy its key answers `ActUnfinished` through the head; repeating it with its preflight's report id appends nothing, destroys the key and reads the value erased, while a report id made before another write is refused", reopens }
 
 async fn an_erase_whose_key_is_not_destroyed_is_finished_by_its_repeat(
     store: Store,
@@ -709,22 +710,45 @@ async fn an_erase_whose_key_is_not_destroyed_is_finished_by_its_repeat(
     l.declare(person()).await?;
     let p = source_record("person", "p", json!({"id":"p","name":"Pat"}));
     apart(&l, "d", vec![p]).await?;
-    failing.fails.store(true, Ordering::SeqCst);
     let selection = rec("p", None);
-    let erase = || store.erase_values(&selection, false, None, false);
-    let answer = erase().await;
+    let preflight = || store.erase_values(&selection, false, None, true);
+    let stale = preflight().await.must("the preflight")?.report_id;
+    let q = source_record("person", "q", json!({"id":"q","name":"Quin"}));
+    apart(&l, "e", vec![q]).await?;
+    let id = preflight().await.must("the preflight")?.report_id;
+    failing.fails.store(true, Ordering::SeqCst);
+    let erase = |id: String| {
+        let (store, selection) = (&store, &selection);
+        async move { store.erase_values(selection, false, Some(&id), false).await }
+    };
+    let answer = erase(id.clone()).await;
     let head = store.head().await.must("reading the head")?;
     ensure!(
         matches!(&answer, Err(Error::Unavailable { situation })
             if matches!(**situation, Situation::ActUnfinished { at, .. } if at == head)),
         "the erase is in the log through {head} and its key is not destroyed: {answer:?}"
     );
-    let kept = erase().await;
+    let kept = erase(id.clone()).await;
     ensure!(unfinished(&kept), "a repeat keeps the key: {kept:?}");
     failing.fails.store(false, Ordering::SeqCst);
-    erase().await.must("repeating the erase")?;
+    let other = erase(stale).await;
+    ensure!(
+        matches!(&other, Err(e) if matches!(e.case().map(|c| &c.case), Some(Case::EraseReportStale))),
+        "a report id from before another write is refused: {other:?}"
+    );
+    erase(id).await.must("repeating the erase")?;
     let held = failing.keys.apart(store.lake(), &"crm".into());
-    ensure!(held.is_empty(), "the repeat destroys the key: {held:?}");
+    ensure!(
+        held.len() == 1,
+        "the repeat destroys p's key alone: {held:?}"
+    );
+    let now = store.head().await.must("reading the head")?;
+    ensure!(now == head, "a repeat appends nothing: {head} then {now}");
+    let r = at(&l, "person", "p", None).await?;
+    ensure!(
+        r.as_ref().is_some_and(|r| erased(r, "name", "crm")),
+        "the value is read erased: {r:?}"
+    );
     Ok(())
 }
 
