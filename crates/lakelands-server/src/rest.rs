@@ -1001,7 +1001,7 @@ fn keyed_proposal(
     key: IdempotencyKey,
     route: &str,
 ) -> Result<(), Stop> {
-    let read = |w: &Value| serde_json::from_value::<ProposedWrite>(w.clone());
+    let read = |w: &Value| lakelands_api::strict::read::<ProposedWrite>(w.clone());
     let Some(Ok(mut write)) = a.get("write").map(read) else {
         return Ok(());
     };
