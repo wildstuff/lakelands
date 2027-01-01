@@ -693,7 +693,12 @@ naming the first thing that holds it, in this order:
   them, then a trigger on one;
 - a live record, retired ones not counting, restricted ones counting:
   `its records`, or `the links of its relation` for a link type that
-  would leave with it.
+  would leave with it;
+- for a type or such a link type with no live record, an open
+  quarantined one (085, lakelands#2405): `its open quarantined
+  records`, or `the open quarantined links of its relation`. A closed
+  one does not hold it. It is told to a holder of `ingest` to whom one
+  of them is there; another is refused `not_granted`.
 
 The names come first and the records last, so an author who empties
 a type learns at once what else stands in its way. A type whose
@@ -1032,6 +1037,7 @@ to `docs/decisions/006-grants-not-roles.md` at lakelands#817.
 - A trigger, a verb, an object set or a function is withdrawn by a declaration (lakelands#1219).
 - Extended: a type is withdrawn once it holds no live record and nothing in force names it, its link types with it; it was refused `withdrawn_kind` (lakelands#1292).
 - Extended (lakelands#2332): a shared field (a value type) is withdrawn once no field in force is of it; it was refused `withdrawn_kind`.
+- Extended (lakelands#2405): an open quarantined record holds its type (085).
 - Marking a type `retired_by: verbs` is a change of meaning, taken by `declare` (lakelands#1148).
 - **As built (2026-11-04), lakelands#1726: a migration declares its views again.**
   `Migration` gains `views`, re-declarations of views in force over the type it
