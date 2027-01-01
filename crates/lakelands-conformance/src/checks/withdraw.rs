@@ -33,7 +33,7 @@ check!(
 
 check!(
     WITHDRAWN_TYPE = a_type_is_withdrawn_once_it_holds_no_live_record_and_nothing_names_it,
-    "027, extended (lakelands#1292): a type is refused `withdrawn_in_use`, appending nothing, naming in turn what holds it, each withdrawn at its next version before the next refusal: a field of another type pointing at its link type, a view computed from it, a verb on it, a verb whose payload points at it, an object set of it, a trigger on it; then its live record, which is retired; a link type its relation carries is refused naming the relation, and a type the lake reserves naming the lake; then a relation of another type pointing at it is named, and the two withdrawn by one `apply`, it first and its link type by name, leave with the other's link type, one `declared` each, all gone from `describe` and there as of before; declared again it is refused `withdrawn_name_held` while the lake keeps its retired record, and the type that pointed, which held none, declared again continues its version"
+    "027, extended (lakelands#1292): a type is refused `withdrawn_in_use`, appending nothing, naming in turn what holds it, each withdrawn at its next version before the next refusal: a field of another type pointing at its link type, a view computed from it, a verb on it, a verb whose payload points at it, an object set of it, a trigger on it; then its live record, which is retired; a link type its relation carries is refused naming the relation, and a type the lake reserves naming the lake; then a relation of another type pointing at it is named, and the two withdrawn by one `apply`, it first and its link type by name, leave with the other's link type, one `declared` each, all gone from `describe` and there as of before; declared again it is refused `withdrawn_name_held` while the lake keeps its retired record, and the type that pointed, which held none, declared again continues its version; live records are told to a holder of `schema` who is shown one, not holding all"
 );
 
 check!(
@@ -431,6 +431,19 @@ async fn a_type_is_withdrawn_once_it_holds_no_live_record_and_nothing_names_it(
     }
     l.upsert("ledger", "l1", json!({"n": 2})).await?;
     refused_each(&l, s, vec![in_use("ledger", "its records")]).await?;
+    // One kept from another type, so not holding all, is told by the record.
+    let grants = json!({"default": "read", "schema": true, "restricted": true, "types": {"hold": {"default": "none"}}});
+    let (before, some) = (
+        s.head().await.must("reading the head")?,
+        holder(s, "some", grants),
+    );
+    let told = l.cat.declare(&some, withdraw(Type, "ledger"));
+    let e = refused_unmoved(s, before, "one shown a record", told.await).await?;
+    let (_, case) = in_use("ledger", "its records");
+    ensure!(
+        invalid_like(&e, &case),
+        "one shown a live record must be told it holds the type: {e:?}"
+    );
     l.retire("ledger", "l1").await?;
     let mut fan = type_decl("fan", vec![]);
     fan.relations.push(to);
