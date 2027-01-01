@@ -1549,6 +1549,7 @@ belongs in the suite, not beside one engine:
 - `an_erase_destroys_no_key_of_another_source_with_its_id` — 126 (lakelands#1935): under a key store that numbers each source's keys apart from `s1`, `crm` writes `p1` in `d` and `erp` writes `p1` and `p2` in `e`, both sealed apart, each under its key `s1`; the erase of `p1` names `s1` and destroys `crm`'s key alone: `erp`'s `s1`, which still seals `p2`, is held, and `p2` reads `Cy`, after the erase, after a writer opened again and the act's finish ran, and after a rebuild
 - `a_dismissal_whose_key_is_not_destroyed_leaves_the_lake_writable` — 065 (lakelands#2395): a dismissal of a quarantined record sealed apart whose key store fails to destroy its key answers `ActUnfinished` through the head; the next write lands; repeating the dismissal destroys its key, and the next writer's open of the lake the key of a second one not repeated
 - `an_erase_whose_key_is_not_destroyed_is_finished_by_its_repeat` — 065 (lakelands#2395): an erase of a record sealed apart whose key store fails to destroy its key answers `ActUnfinished` through the head; repeating it with its preflight's report id appends nothing, destroys the key and reads the value erased, while a report id made before another write is refused
+- `a_write_whose_closed_record_keeps_its_key_says_it_is_in_the_log` — 065 (lakelands#2395): with `erase_on_close` set, a write that closes a quarantined record sealed apart whose key store fails to destroy its key answers `KeyKept` through the head, `Written::All`, to be sent again under its key alone: an upsert without an idempotency key, one under a key, an ingest and a resubmission; the last three sent again append nothing and leave the key held, and the next writer's open destroys all four keys
 
 **seen before**
 
@@ -1682,6 +1683,7 @@ belongs in the suite, not beside one engine:
 - `a_write_whose_answer_fails_after_its_append_says_it_is_in_the_log` — 016 (lakelands#2395): a write that fires a trigger, failed at each view of the projection it makes in turn, answers `Written::All` wherever its event is in the log, `AnsweredNot` where naming what it set off failed
 - `a_setting_whose_build_fails_says_it_is_in_the_log` — 016 (lakelands#2395): a `view_kept.<view>` setting on a view with records, failed at each view of the projection it makes in turn, answers `Written::All` wherever its event is in the log, `AnsweredNot` where the build after it failed
 - `an_erase_failed_after_its_append_says_it_is_in_the_log` — 099 (lakelands#2395): an erase of a record, failed at each view of the projection it makes from its append on, answers `Written::All` and `SendAgain::AsIs`
+- `an_erase_that_is_not_folded_names_the_last_position_it_appended` — 115 (lakelands#2395): an erase of an open quarantined record, which appends its `values_erased` and the record's close, and whose fold fails answers `ActUnfinished` through the head, the second of the two
 
 **aging**
 
