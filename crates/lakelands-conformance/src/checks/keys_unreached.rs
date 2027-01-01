@@ -483,8 +483,9 @@ async fn one_lookup_refused_answers_the_write_whose_call_it_stopped(
 ) -> Held {
     let (keys, store) =
         crate::fixture::reopen_with_keys(&given.reopen, store, "with a key store").await?;
-    let fault = Fault::over(&keys);
-    let seams = || Seams {
+    // A handle's late work asks its own wrapper, so it takes none of the
+    // calls the next attempt counts.
+    let over = |fault: &Arc<Fault>| Seams {
         keys: Some(fault.clone()),
         ..with(&keys)
     };
@@ -514,7 +515,8 @@ async fn one_lookup_refused_answers_the_write_whose_call_it_stopped(
             let key = format!("p{n}{}", matches!(how, Refusal::Broken));
             store.close().await.must("closing the lake")?;
             let what = "with a key store that may refuse";
-            store = again(&given.reopen, store, seams(), what).await?;
+            let fault = Fault::over(&keys);
+            store = again(&given.reopen, store, over(&fault), what).await?;
             let l = Lake::of(store.as_ref());
             let head = store.head().await.must("reading the head")?;
             fault.refuse_once(n, how.clone());
@@ -559,7 +561,8 @@ async fn one_lookup_refused_answers_the_write_whose_call_it_stopped(
         for n in 0..8 {
             let key = format!("w{n}{more}");
             store.close().await.must("closing the lake")?;
-            store = again(&given.reopen, store, seams(), "with a key store").await?;
+            let fault = Fault::over(&keys);
+            store = again(&given.reopen, store, over(&fault), "with a key store").await?;
             let l = Lake::of(store.as_ref());
             let head = store.head().await.must("reading the head")?;
             let mut records = vec![ada(&key)];
