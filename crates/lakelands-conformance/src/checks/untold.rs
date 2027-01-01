@@ -7,13 +7,13 @@ use lakelands_api::location::Location;
 
 use super::{Fails, failing};
 use crate::fixture::{
-    doors, find_at, get_at, owner, pattern, pause, read_at, source_record, sourced,
+    doors, find_at, get_at, join_all, owner, pattern, pause, read_at, source_record, sourced,
 };
 use crate::prelude::*;
 
 check!(
     UNTOLD = a_read_that_meets_an_unfinished_rebuild_is_refused,
-    "071 (lakelands#2374): a fold of the whole log in place that stopped before it was told the acts of removal refuses get, find, query and a read as of an earlier position as rebuilding, on a standby too, while describe and health answer, until the next writer has folded it again; a forgetting on a whole lake refuses no read",
+    "071 (lakelands#2374): a fold of the whole log in place, while it runs and where it stopped before it was told the acts of removal, refuses get, find, query and a read as of an earlier position as rebuilding, on a standby too, while describe and health answer, until the next writer has folded it again; a forgetting on a whole lake refuses no read",
     given
 );
 
@@ -61,6 +61,20 @@ pub(super) async fn reads(
     ]
 }
 
+/// Every read of `p1`, forgotten, is refused as rebuilding.
+async fn refused(store: &dyn LakeStore, then: Position, when: &str) -> Held {
+    let read = reads(store, "p1", then).await;
+    ensure!(
+        read.iter().all(|r| matches!(
+            r.as_ref().err().and_then(Error::situation),
+            Some(Situation::Rebuilding { .. })
+        )),
+        "{when}, a fold not told the forgetting is read as rebuilding, not as it stands: \
+         {read:?}"
+    );
+    Ok(())
+}
+
 /// Forget `source`, and `p3` is still read, at the head and as of `then`.
 async fn forgotten(store: &dyn LakeStore, source: &str, then: Position) -> Held {
     let act = store.forget_source(&source.into(), None).await;
@@ -106,22 +120,32 @@ async fn a_read_that_meets_an_unfinished_rebuild_is_refused(store: Store, given:
     let faulty = failing(&fails);
     let emptied: crate::Wrap =
         Arc::new(move |inner| faulty(Arc::new(Emptied(inner)) as Arc<dyn EngineOpener>));
-    let open = (given.fault)(store, Seams::default(), emptied).await;
-    ensure!(
-        open.is_err() && fails[1].load(Ordering::SeqCst) == 0,
-        "the open whose told fold fails is refused, and it was not: {:?}",
-        open.err()
-    );
+    // Held between the two folds, and then stopped there.
+    fails[22].store(1, Ordering::SeqCst);
+    let opening: crate::fixture::Caller<'_, Held> = Box::pin(async {
+        let open = (given.fault)(store, Seams::default(), emptied).await;
+        ensure!(
+            open.is_err() && fails[1].load(Ordering::SeqCst) == 0,
+            "the open whose told fold fails is refused, and it was not: {:?}",
+            open.err()
+        );
+        Ok(())
+    });
+    let meanwhile: crate::fixture::Caller<'_, Held> = Box::pin(async {
+        settles(3_000, Duration::from_millis(10), || async {
+            ensure!(fails[22].load(Ordering::SeqCst) == 2, "no fold is held");
+            Ok(())
+        })
+        .await?;
+        let read = refused(standby.as_ref(), then, "while it runs").await;
+        fails[22].store(0, Ordering::SeqCst);
+        read
+    });
+    for held in join_all(vec![opening, meanwhile]).await {
+        held?;
+    }
 
-    let read = reads(standby.as_ref(), "p1", then).await;
-    ensure!(
-        read.iter().all(|r| matches!(
-            r.as_ref().err().and_then(Error::situation),
-            Some(Situation::Rebuilding { .. })
-        )),
-        "a fold that stopped before it was told the forgetting is read as rebuilding, not as \
-         it stands: {read:?}"
-    );
+    refused(standby.as_ref(), then, "once it stopped").await?;
     let (cat, who) = (doors(standby.as_ref()), owner(standby.as_ref()));
     let described = cat.describe(&who, read_at(None)).await.map(drop);
     // A server's readiness asks the head.

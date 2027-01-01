@@ -1059,8 +1059,8 @@ check! { FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes,
 /// how many of the next swaps find another reader; and the write below
 /// the store, a clear, a commit, a build's step, a scratch's mark or a
 /// swap, from which on all fail, as a process that dies there makes none
-/// (0: none).
-pub type Fails = Arc<[AtomicU32; 22]>;
+/// (0: none). At 22, set to 1, the next clear stands at 2 until changed.
+pub type Fails = Arc<[AtomicU32; 23]>;
 
 /// The harness's engine with a projection whose next reclaims and
 /// clears fail as [`Fails`] says (lakelands#1161).
@@ -1449,6 +1449,11 @@ impl ProjectionStore for Reclaims {
         self.inner.projection().mark_applied(applied)
     }
     fn clear(&self) -> lakelands_api::Result<()> {
+        let held = &self.fails[22];
+        let _ = held.compare_exchange(1, 2, Ordering::SeqCst, Ordering::SeqCst);
+        while held.load(Ordering::SeqCst) == 2 {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
         if fails(&self.fails, 1) {
             return Err(crashed());
         }
