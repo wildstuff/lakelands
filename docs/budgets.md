@@ -31,8 +31,8 @@ A budget goes down by itself: a count, a ratchet base or a ceiling may
 fall in any pull request without a row.
 
 **The ratchet runs at the release.** The release pull request lowers
-each ratchet base to its count, rounded up to the next 500, with a row
-wherever the lowered base then differs from its ceiling. Between
+each ratchet base to its measured count, with a row wherever the
+lowered base then differs from its ceiling. Between
 releases a base stays where it is, so a pull request that only takes
 develop stays green, and a cut in a round makes room inside that round
 unless its own pull request lowers the base by the cut. The round's
@@ -371,3 +371,6 @@ base under its own count, is red until it merges develop.
 | 2026-12-28 | specification | 234 884 → 238 000 (ratchet base) | lakelands#2365 | The base goes to the ceiling, so the round's pull requests do not each edit it; the release lowers it again. The operator's grant of 2026-12-28 on lakelands#2365 (134 000 product and 238 000 specification), by rule 4: a reserve for the round of 0.45.0 (lakelands#2376, lakelands#2377, lakelands#2378, lakelands#2380, lakelands#2367, lakelands#2332, lakelands#2355, lakelands#2290). Measured on `462bd7d3`: product 131 789, specification 234 879; the round's estimates, read from the code and not measured, are up to 1 230 and 1 940 lines. No newer diet inventory was looked for, so cutting first is not shown as met. |
 | 2026-12-30 | product | 134 000 → 132 843 (ratchet base) | Release 0.45.0 | The ratchet at the release: the count on the release head is 132 843, and the base is that count. The ceiling stays at 134 000, so the round's reserve is the room between the count and it. |
 | 2026-12-30 | specification | 238 000 → 238 000 (ratchet base) | Release 0.45.0 | The ratchet at the release: the count on the release head is 238 000, and the base is that count. The ceiling stays at 238 000, which the count reaches, so no reserve is left. |
+| 2027-01-01 | specification | 238 000 → 239 500 | lakelands#2422 | The operator's grant of the round's reserve on lakelands#2422 (2027-01-01), by rule 4 of record 047. Measured on `61d5a0c3`: product 132 843, specification 237 494. Cutting first: the inventory is lakelands#2421, whose first part is merged (https://github.com/wildstuff/lakelands/pull/2424); the room its other parts yield is not measured. |
+| 2027-01-01 | specification | 238 000 → 239 500 (ratchet base) | lakelands#2422 | The base goes to the ceiling, so the round's pull requests do not each edit it; the release lowers it again. The operator's grant of the round's reserve on lakelands#2422 (2027-01-01), by rule 4 of record 047. Measured on `61d5a0c3`: product 132 843, specification 237 494. Cutting first: the inventory is lakelands#2421, whose first part is merged (https://github.com/wildstuff/lakelands/pull/2424); the room its other parts yield is not measured. |
+| 2027-01-01 | product | 132 843 → 134 000 (ratchet base) | lakelands#2422 | The base goes to the ceiling, so the round's pull requests do not each edit it; the release lowers it again. The operator's grant of the round's reserve on lakelands#2422 (2027-01-01), by rule 4 of record 047. Measured on `61d5a0c3`: product 132 843, specification 237 494. Cutting first: the inventory is lakelands#2421, whose first part is merged (https://github.com/wildstuff/lakelands/pull/2424); the room its other parts yield is not measured. |
