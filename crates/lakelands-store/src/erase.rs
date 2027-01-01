@@ -40,15 +40,21 @@ struct Tally {
 
 /// The erase of `selection` on `w`, or, on a `preflight`, its report with
 /// nothing appended; and the positions whose backed fields settle after.
+/// It finishes the earlier acts over `selection` first. One that cannot be
+/// finished is the answer where this call has nothing left to take; where
+/// it has, the act is made, and is unfinished for as long as that one is.
 pub(crate) fn erase(
     lake: &Lake,
     w: &mut Writer,
     selection: &Selection,
     (shredded, id, preflight): (bool, Option<&str>, bool),
 ) -> Result<(EraseReport, BTreeSet<Position>)> {
-    let repeated = match preflight {
-        true => Vec::new(),
-        false => finish_repeat(lake, w, selection)?,
+    let (repeated, unfinished) = match preflight {
+        true => (Vec::new(), None),
+        false => match finish_repeat(lake, w, selection) {
+            Ok(acts) => (acts, None),
+            Err(e) => (Vec::new(), Some(e)),
+        },
     };
     let view = lake.engine.view(None)?;
     let missing = |name: &TypeName| Error::NotFound {
@@ -102,6 +108,10 @@ pub(crate) fn erase(
     let token = token_of(at, &t.versions);
     let erased = report.fields.iter().any(|f| f.redacted > 0);
     let nothing = !erased && report.quarantined.is_none();
+    let again = unfinished.is_some();
+    if let Some(e) = unfinished.filter(|_| nothing) {
+        return Err(e);
+    }
     if let Some(id) = id.filter(|id| *id != token) {
         // The report id an act in the log was made under repeats it.
         let mut made = false;
@@ -153,12 +163,16 @@ pub(crate) fn erase(
         let mut restate = lake.restate_for_act(view.as_ref(), &act)?;
         drop(view);
         while let crate::lake::scrub::Stepped::More = lake.step_act(w, &mut restate, at)? {}
+        if again {
+            finish_repeat(lake, w, selection)?;
+        }
         Ok((appended, last))
     })()
     .map_err(|cause: Error| {
-        // An append that landed unfolded is in the log through the tip.
+        // An append that landed unfolded is in the log through the tip, and
+        // an earlier act's failure is the cause of this one's.
         let at = match cause.situation() {
-            Some(Situation::ActUnfinished { .. }) => None,
+            Some(Situation::ActUnfinished { at, .. }) if logged.is_none_or(|l| l == *at) => None,
             Some(Situation::NotFolded { .. }) => w.tip.as_ref().map(|t| t.0),
             _ => logged,
         };

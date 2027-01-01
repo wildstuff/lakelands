@@ -693,7 +693,7 @@ async fn a_dismissal_whose_key_is_not_destroyed_leaves_the_lake_writable(
     Ok(())
 }
 
-check! { OUTAGE_APART_ERASE = an_erase_whose_key_is_not_destroyed_is_finished_by_its_repeat, "065 (lakelands#2395): an erase of a record sealed apart whose key store fails to destroy its key answers `ActUnfinished` through the head; repeating it with its preflight's report id appends nothing, destroys the key and reads the value erased, while a report id made before another write is refused", reopens }
+check! { OUTAGE_APART_ERASE = an_erase_whose_key_is_not_destroyed_is_finished_by_its_repeat, "065 (lakelands#2395): an erase of a record sealed apart whose key store fails to destroy its key answers `ActUnfinished` through the head; repeating it with its preflight's report id appends nothing, destroys the key and reads the value erased, while a report id made before another write is refused; where the record was written again in between, the next erase is an act of its own, which answers `ActUnfinished` through the new head, and whose repeat finishes both", reopens }
 
 async fn an_erase_whose_key_is_not_destroyed_is_finished_by_its_repeat(
     store: Store,
@@ -749,6 +749,53 @@ async fn an_erase_whose_key_is_not_destroyed_is_finished_by_its_repeat(
         r.as_ref().is_some_and(|r| erased(r, "name", "crm")),
         "the value is read erased: {r:?}"
     );
+    // Written again after an erase that kept its key, the record has a
+    // value that erase did not take.
+    let named = |name| vec![source_record("person", "p", json!({"id":"p","name":name}))];
+    apart(&l, "f", named("First")).await?;
+    failing.fails.store(true, Ordering::SeqCst);
+    let first = store.erase_values(&selection, false, None, false).await;
+    ensure!(unfinished(&first), "the erase keeps its key: {first:?}");
+    apart(&l, "g", named("Second")).await?;
+    let before = store.head().await.must("reading the head")?;
+    let other = erase("stale".into()).await;
+    let second = store.erase_values(&selection, false, None, false).await;
+    let head = store.head().await.must("reading the head")?;
+    ensure!(
+        head > before
+            && matches!(&second, Err(e) if e.written() == Written::All
+                && matches!(e.situation(), Some(Situation::ActUnfinished { at, .. }) if *at == head))
+            && preflight().await.is_ok_and(|r| r.fields.is_empty()),
+        "the erase of the second value is its own act, after {before} and through {head}, \
+         which leaves nothing to take: {second:?}"
+    );
+    ensure!(
+        matches!(&other, Err(e) if e.written() == Written::Nothing
+            && matches!(e.case().map(|c| &c.case), Some(Case::EraseReportStale))),
+        "a stale report id is refused before the earlier erase's failure: {other:?}"
+    );
+    failing.fails.store(false, Ordering::SeqCst);
+    (store.erase_values(&selection, false, None, false).await).must("repeating the erase")?;
+    let held = failing.keys.apart(store.lake(), &"crm".into());
+    let now = store.head().await.must("reading the head")?;
+    let r = at(&l, "person", "p", None).await?;
+    ensure!(
+        held.len() == 1 && now == head && r.as_ref().is_some_and(|r| erased(r, "name", "crm")),
+        "the repeat finishes both erases and appends nothing: {held:?}, {head} then {now}, \
+         and the record reads {r:?}"
+    );
+    // The earlier erase can be finished by the time the next one is made.
+    apart(&l, "h", named("Third")).await?;
+    failing.fails.store(true, Ordering::SeqCst);
+    let third = store.erase_values(&selection, false, None, false).await;
+    ensure!(unfinished(&third), "the erase keeps its key: {third:?}");
+    apart(&l, "i", named("Fourth")).await?;
+    failing.fails.store(false, Ordering::SeqCst);
+    failing.once.store(true, Ordering::SeqCst);
+    (store.erase_values(&selection, false, None, false).await).must("erasing past a failure")?;
+    let held = failing.keys.apart(store.lake(), &"crm".into());
+    let owed = store.head().await.must("reading the head")?;
+    ensure!(held.len() == 1 && owed > now, "both are finished: {held:?}");
     Ok(())
 }
 
@@ -854,8 +901,8 @@ fn unfinished<T>(answer: &Result<T, Error>) -> bool {
 }
 
 /// The suite's key store, whose `destroy_apart` and `create_apart_many`
-/// fail while `fails` is set, and whose `create_apart_many` answers one
-/// key short while `short` is. It counts its requests for keys apart in
+/// fail while `fails` is set, or the next time alone for `once`, and whose
+/// `create_apart_many` answers one key short while `short` is. It counts its requests for keys apart in
 /// `asked`, the size of each `create_apart_many` and `None` for each
 /// `create_apart`, which refuses as unbound once `alone` is spent. Every
 /// key apart it made is in `apart`, and `reads` counts the `key` calls
@@ -864,6 +911,7 @@ fn unfinished<T>(answer: &Result<T, Error>) -> bool {
 struct FailingApart {
     keys: Arc<Keys>,
     fails: AtomicBool,
+    once: AtomicBool,
     short: AtomicBool,
     unread: AtomicBool,
     asked: std::sync::Mutex<Vec<Option<usize>>>,
@@ -874,7 +922,7 @@ struct FailingApart {
 
 impl FailingApart {
     fn failed(&self) -> lakelands_api::Result<()> {
-        if self.fails.load(Ordering::SeqCst) {
+        if self.fails.load(Ordering::SeqCst) || self.once.swap(false, Ordering::SeqCst) {
             let lake = "the key store".to_owned();
             return Err(Error::unavailable(Situation::Busy { lake }));
         }

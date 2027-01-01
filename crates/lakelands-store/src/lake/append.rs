@@ -62,8 +62,15 @@ impl Lake {
         let landed = self.landed(w, events, reads);
         if let (false, Some(at)) = (doomed.is_empty(), at) {
             self.destroy_apart_of(&doomed, at).map_err(|e| match e {
-                Error::Unavailable { situation } if !act => Error::unavailable(match *situation {
-                    Situation::ActUnfinished { at, cause } => Situation::KeyKept { at, cause },
+                Error::Unavailable { situation } => Error::unavailable(match *situation {
+                    Situation::ActUnfinished { at, cause } => {
+                        // A fold that failed too is the cause told.
+                        let cause = landed.as_ref().err().cloned().map_or(cause, Box::new);
+                        match act {
+                            true => Situation::ActUnfinished { at, cause },
+                            false => Situation::KeyKept { at, cause },
+                        }
+                    }
                     other => other,
                 }),
                 e => e,

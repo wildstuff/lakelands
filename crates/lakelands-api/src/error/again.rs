@@ -61,7 +61,9 @@ impl Error {
 
     /// What the failed call left in the lake. It speaks of the step that
     /// raised the error. For a `Refusal::Unanswered`, `Nothing` speaks of
-    /// this retry only: the first call is in the log.
+    /// this retry only: the first call is in the log. A batch, a proposed
+    /// call, an accept and aging can still answer `Nothing` after an append
+    /// of theirs (lakelands#2436).
     pub fn written(&self) -> Written {
         self.answers().1
     }
