@@ -31,11 +31,7 @@ macro_rules! kept_at {
 
 impl Lake {
     /// Commit the projection through `through`, timed for a meter.
-    fn commit_at(
-        &self,
-        projection: &dyn lakelands_api::engine::ProjectionStore,
-        through: Position,
-    ) -> Result<()> {
+    fn commit_at(&self, projection: &dyn ProjectionStore, through: Position) -> Result<()> {
         let began = self.timer();
         projection.commit(through)?;
         self.since(Spread::Commit, began);
@@ -131,6 +127,7 @@ impl Lake {
                 }
                 if flushed && of_log && !scoped {
                     drop(view);
+                    staged.put_kept(projection)?;
                     self.commit_at(projection, events[i - 1].position)?;
                     // What is committed stays owed, whatever fails next.
                     due = w.owed.len();
@@ -146,6 +143,9 @@ impl Lake {
                         ..Staged::default()
                     };
                     view = self.scoped.view(self.engine.view(None)?);
+                }
+                if ends_a_range(&e.body) {
+                    staged.put_kept(projection)?;
                 }
                 let owes = owed.is_some_and(|p| e.position >= p);
                 self.fold(
@@ -164,7 +164,7 @@ impl Lake {
             if ends && (whole || self.unjudged()?) && !untold(view.as_ref(), &staged)? {
                 unjudged(false, last.position)?;
             }
-            Ok(())
+            staged.put_kept(projection)
         })()
         .and_then(|()| self.commit_at(projection, last.position));
         match result {
@@ -237,7 +237,7 @@ impl Lake {
         &self,
         w: &Writer,
         view: &dyn ProjectionView,
-        projection: &dyn lakelands_api::engine::ProjectionStore,
+        projection: &dyn ProjectionStore,
         staged: &mut Staged,
         step: Migrated,
     ) -> Result<()> {
@@ -369,7 +369,7 @@ impl Lake {
         &self,
         o: &Ontology,
         view: &dyn ProjectionView,
-        projection: &dyn lakelands_api::engine::ProjectionStore,
+        projection: &dyn ProjectionStore,
         staged: &mut Staged,
         step: Values,
     ) -> Result<()> {
@@ -2038,22 +2038,14 @@ fn shrinks<'a>(o: &Ontology, declaration: &'a Declaration) -> Option<&'a TypeNam
 
 /// Put `r`, and when its type keeps its current state alone in `o`, drop
 /// the key's states before it (137): the log keeps them.
-fn put_state(
-    o: &Ontology,
-    projection: &dyn lakelands_api::engine::ProjectionStore,
-    r: &StoredRecord,
-) -> Result<()> {
+fn put_state(o: &Ontology, projection: &dyn ProjectionStore, r: &StoredRecord) -> Result<()> {
     projection.put_record(r)?;
     alone(o, projection, r)
 }
 
 /// Drop the states of `r`'s key before it when its type, in `o`, keeps its
 /// current state alone (137).
-fn alone(
-    o: &Ontology,
-    projection: &dyn lakelands_api::engine::ProjectionStore,
-    r: &StoredRecord,
-) -> Result<()> {
+fn alone(o: &Ontology, projection: &dyn ProjectionStore, r: &StoredRecord) -> Result<()> {
     match o.ty(&r.ty) {
         Ok(t) if t.head_only => projection.drop_states(StatesOf::Superseded(&r.ty, Some(&r.key))),
         _ => Ok(()),
@@ -2063,7 +2055,7 @@ fn alone(
 /// Put `list` at the output `(seam, at)` as of `p`, as the transaction's
 /// later steps read it.
 fn put_list(
-    projection: &dyn lakelands_api::engine::ProjectionStore,
+    projection: &dyn ProjectionStore,
     staged: &mut Staged,
     (seam, at): (&str, Digest),
     list: serde_json::Value,
@@ -2088,7 +2080,7 @@ fn renames_met(view: &dyn ProjectionView, staged: &Staged) -> Result<Vec<Renamed
 /// step reads them: the last list is all that is kept.
 fn list_renames(
     view: &dyn ProjectionView,
-    projection: &dyn lakelands_api::engine::ProjectionStore,
+    projection: &dyn ProjectionStore,
     staged: &mut Staged,
     renamed: Vec<Renamed>,
     p: Position,

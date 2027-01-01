@@ -30,7 +30,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use lakelands_api::engine::{
-    CanonicalEvent, Compact, LakeEngine, Lease, OpenMode, ProjectionView, Reclaimed, StatesOf,
+    After, CanonicalEvent, Compact, Declared, LakeEngine, Lease, OpenMode, ProjectionStore,
+    ProjectionView, Reclaimed, Scan, StatesOf,
 };
 use lakelands_api::error::{Detail, Flaw, Part, Seam, Situation, damaged, lock};
 use lakelands_api::event::{Digest, Event, EventBody, LOG_FORMAT_VERSION, SegmentDigest};
@@ -40,7 +41,8 @@ use lakelands_api::principal::Renamed;
 use lakelands_api::record::StoredRecord;
 use lakelands_api::seam::{Count, EmbedBackend, Level, Meter, Metered, Reranker, Seams, Spread};
 use lakelands_api::write::{
-    Declaration, DeclarationKind, Migration, Proposal, ProposalFilter, ProposalState, ProposedWrite,
+    CompactReport, Declaration, DeclarationKind, Migration, Proposal, ProposalFilter,
+    ProposalState, ProposedWrite,
 };
 use lakelands_api::{
     Error, FieldName, LakeId, Position, Principal, ProposalId, RecordKey, Refusal, Result,
@@ -157,7 +159,7 @@ pub(crate) struct Shape {
     pub ontology: Ontology,
     /// Every declaration, as `Ontology::declared` lists them, each in
     /// force since the position the engine holds it from.
-    pub declared: Vec<lakelands_api::engine::Declared>,
+    pub declared: Vec<Declared>,
     /// The settings.
     pub settings: BTreeMap<String, Value>,
     /// The lake's list of renames.
@@ -173,7 +175,7 @@ impl InForce for Shape {
         self.ontology.types()
     }
 
-    fn declared(&self) -> std::borrow::Cow<'_, [lakelands_api::engine::Declared]> {
+    fn declared(&self) -> std::borrow::Cow<'_, [Declared]> {
         (&self.declared[..]).into()
     }
 
@@ -440,8 +442,8 @@ pub(crate) fn wall_clock() -> Timestamp {
 
 /// A scan over every record of a type, restricted ones included, and
 /// retired ones when `retired`.
-pub(crate) fn every(retired: bool) -> lakelands_api::engine::Scan {
-    lakelands_api::engine::Scan {
+pub(crate) fn every(retired: bool) -> Scan {
+    Scan {
         limit: u32::MAX,
         retired,
         restricted: true,
@@ -572,7 +574,7 @@ impl Shapes {
 /// record's position.
 fn last_ending(
     ontology: &Ontology,
-    declared: &[lakelands_api::engine::Declared],
+    declared: &[Declared],
     settings: &[StoredRecord],
     renames: &[Renamed],
 ) -> Option<u64> {
@@ -597,7 +599,7 @@ const LEFT_LINKS: usize = 1024;
 struct Left {
     /// None only while its chain is dropped.
     before: Option<HeldShape>,
-    declared: Vec<lakelands_api::engine::Declared>,
+    declared: Vec<Declared>,
     /// The links of its chain, itself included.
     links: usize,
 }
@@ -1316,7 +1318,7 @@ impl Lake {
     }
 
     /// The projection the fold writes to.
-    fn store(&self) -> &dyn lakelands_api::engine::ProjectionStore {
+    fn store(&self) -> &dyn ProjectionStore {
         &self.scoped
     }
 
@@ -1335,10 +1337,7 @@ impl Lake {
     /// `None` where nothing was owed, and where the reclaim failed: the
     /// values are erased already, so a failed reclaim is owed and told,
     /// never an error (lakelands#1179).
-    pub(crate) fn finish_forgetting(
-        &self,
-        w: &mut Writer,
-    ) -> Result<Option<lakelands_api::write::CompactReport>> {
+    pub(crate) fn finish_forgetting(&self, w: &mut Writer) -> Result<Option<CompactReport>> {
         let view = self.engine.view(None)?;
         let Some(mut restate) = self.restate_owed(view.as_ref())? else {
             return Ok(None);
@@ -1527,7 +1526,7 @@ impl Lake {
     /// `how` asks, under the writer's lock its caller holds: an
     /// operator's compact asks for all of it, and tells it as an act's
     /// reclaim would ([`Self::reclaimed`]).
-    fn reclaim(&self, how: Compact) -> Result<Result<lakelands_api::write::CompactReport>> {
+    fn reclaim(&self, how: Compact) -> Result<Result<CompactReport>> {
         let began = std::time::Instant::now();
         let reclaimed = self.engine.projection().compact_step(how);
         self.reclaimed(reclaimed, elapsed_ms(began).max(1))
@@ -1544,7 +1543,7 @@ impl Lake {
         &self,
         reclaimed: Result<Reclaimed>,
         ms: u64,
-    ) -> Result<Result<lakelands_api::write::CompactReport>> {
+    ) -> Result<Result<CompactReport>> {
         let (mut list, mut acts) = self.acts_listed()?;
         let waiting = list.values().chain(acts.values()).any(|s| s == "rebuilt");
         if reclaimed.is_ok() && ms > 0 {
@@ -1597,7 +1596,7 @@ impl Lake {
         // An estimate's input: one not kept fails nothing.
         let _ = self.keep_timed(head);
         self.projection_bytes();
-        Ok(Ok(lakelands_api::write::CompactReport {
+        Ok(Ok(CompactReport {
             before: reclaimed.before,
             after: reclaimed.after,
             head,
@@ -2021,7 +2020,7 @@ impl Reads {
 pub(crate) struct Walk<'v> {
     view: &'v dyn ProjectionView,
     ty: &'v TypeName,
-    scan: lakelands_api::engine::Scan,
+    scan: Scan,
     page: std::vec::IntoIter<StoredRecord>,
     more: bool,
     failed: Option<Error>,
@@ -2029,7 +2028,7 @@ pub(crate) struct Walk<'v> {
 
 impl<'v> Walk<'v> {
     pub(crate) fn new(view: &'v dyn ProjectionView, ty: &'v TypeName, retired: bool) -> Self {
-        let scan = lakelands_api::engine::Scan {
+        let scan = Scan {
             limit: PAGE,
             ..every(retired)
         };
@@ -2068,7 +2067,7 @@ impl Iterator for Walk<'_> {
                 }
             };
             self.more = rows.len() == PAGE as usize;
-            self.scan.after = rows.last().map(|r| lakelands_api::engine::After {
+            self.scan.after = rows.last().map(|r| After {
                 values: Vec::new(),
                 key: r.key.clone(),
             });
@@ -2315,7 +2314,7 @@ impl crate::writes::Written for Staged {
             let old = |(f, v): &(FieldName, Value)| (f.clone(), was(v).unwrap_or(v.clone()));
             then.push(a.iter().map(old).collect());
         }
-        let scan = lakelands_api::engine::Scan {
+        let scan = Scan {
             limit: u32::MAX,
             restricted: true,
             equal_any: then,
@@ -2335,6 +2334,8 @@ pub(crate) struct Staged {
     /// state it has now: ended only where the fold ended a kept view's
     /// record or a thinning took one, which `each` leaves out.
     pub(crate) records: BTreeMap<(TypeName, RecordKey), StoredRecord>,
+    /// The kept groups changed since [`Staged::put_kept`], in `records`.
+    pub(crate) unput: BTreeSet<(TypeName, RecordKey)>,
     /// The steps this transaction folded and kept, in the order of their
     /// events.
     pub(crate) steps: Vec<Step>,
@@ -2375,7 +2376,7 @@ pub(crate) struct Staged {
     /// Where a thinning follows in the transaction, each declaration's
     /// state a later one replaced in it, which the thinning asks the
     /// states it takes by ([`crate::kept::Past`]).
-    pub(crate) replaced: Option<Vec<lakelands_api::engine::Declared>>,
+    pub(crate) replaced: Option<Vec<Declared>>,
 }
 
 impl Staged {
@@ -2544,7 +2545,7 @@ impl Staged {
     /// carries it to the record's new key.
     pub(crate) fn member(
         &mut self,
-        projection: &dyn lakelands_api::engine::ProjectionStore,
+        projection: &dyn ProjectionStore,
         set: &str,
         ty: &TypeName,
         key: &RecordKey,
@@ -2568,6 +2569,12 @@ impl Staged {
             Some(undo) => undo.record(at.clone(), self.records.insert(at, r)),
             None => drop(self.records.insert(at, r)),
         }
+    }
+
+    /// Put each kept group the transaction changed, as it leaves it so far.
+    pub(crate) fn put_kept(&mut self, p: &dyn ProjectionStore) -> Result<()> {
+        let unput = std::mem::take(&mut self.unput);
+        (unput.iter().filter_map(|at| self.records.get(at))).try_for_each(|r| p.put_record(r))
     }
 
     /// A record as `view` holds it, before anything this append wrote.
