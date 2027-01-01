@@ -41,6 +41,7 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::error::{Error, Result};
 use lakelands_api::id::{LakeId, Position};
 use lakelands_api::location::{EngineConfig, Location};
+use lakelands_api::principal::Principal;
 use lakelands_api::seam::{Seams, ZONE_SETTING};
 use lakelands_api::{LakeStore, WriteContext};
 
@@ -210,6 +211,42 @@ async fn serving_open(
     Ok(store)
 }
 
+/// The one read-only open of the CLI's commands. A lake an older release
+/// wrote, and no writer has opened since, is refused a reader: that is said
+/// here as the command line mends it (lakelands#2411). Every other error is
+/// the caller's to judge, inside.
+async fn read_only(
+    location: Location,
+    seams: Seams,
+    open: &Opener<'_>,
+) -> std::result::Result<Result<Arc<dyn LakeStore>>, Failure> {
+    use lakelands_api::error::Situation;
+    let opened = open(location, OpenMode::Read, seams).await;
+    // What the refusal says of the lake, where a writer's open mends it. An
+    // older layout's own message asks for a rebuild, which it does not need.
+    let older = match opened.as_ref().err().and_then(Error::situation) {
+        Some(Situation::ProjectionLayout {
+            lake,
+            found: Some(found),
+            wanted,
+        }) if found < wanted => Some(format!(
+            "lake `{lake}`'s projection has layout {found}, and this build reads layout \
+             {wanted}; nothing was read from it"
+        )),
+        Some(situation @ Situation::VocabularyUpgradeOwed { .. }) => Some(situation.to_string()),
+        _ => None,
+    };
+    match older {
+        Some(what) => Err(Failure::new(
+            what,
+            "run a read with `lakelands query --cypher <STATEMENT>` on this lake while no other \
+             process holds its lease: it carries the lake up as it opens; then run this \
+             command again",
+        )),
+        None => Ok(opened),
+    }
+}
+
 /// Open the lake as its writer where the lease is free, as `query` always
 /// has (it folds what the log holds beyond the projection), and read-only
 /// where another process holds it: that handle reads what the writer
@@ -218,14 +255,14 @@ async fn beside_writer(
     location: Location,
     seams: Seams,
     open: &Opener<'_>,
-) -> Result<Arc<dyn LakeStore>> {
+) -> std::result::Result<Arc<dyn LakeStore>, Failure> {
     use lakelands_api::error::Situation;
     match open(location.clone(), OpenMode::Create, seams.clone()).await {
         Err(e) if matches!(e.situation(), Some(Situation::LeaseHeld { .. })) => {
             eprintln!(
                 "lakelands: another process holds the lease; reading beside the running writer what it has folded"
             );
-            Ok(open(location, OpenMode::Read, seams).await?)
+            Ok(read_only(location, seams, open).await??)
         }
         other => Ok(other?),
     }
@@ -906,7 +943,7 @@ async fn dispatch(
         || name == "backup"
         || (name == "settings" && sub.subcommand().is_none())
     {
-        match open(location.clone(), OpenMode::Read, root.seams()).await {
+        match read_only(location.clone(), root.seams(), open).await? {
             Ok(store) => store,
             Err(e) if unmade(&e) => open(location, OpenMode::Create, root.seams()).await?,
             Err(e) => return Err(e.into()),
@@ -1019,7 +1056,12 @@ async fn dispatch(
                 .get_many::<String>("kind")
                 .map(|k| k.cloned().collect())
                 .unwrap_or_default();
-            commands::feed(out, &store, from, kinds).await
+            // Without `--as` the feed is the store's own: the whole log.
+            let reader = match text(sub, "as") {
+                Some(_) => who.clone(),
+                None => Principal::store(store.lake()),
+            };
+            commands::feed(out, &store, &reader, from, kinds).await
         }
         "age" => commands::age(out, &store, &text(sub, "today").unwrap_or_default()).await,
         "purge" => {
@@ -1226,7 +1268,11 @@ async fn verify(m: &ArgMatches, out: &mut dyn Write, err: &mut dyn Write, open: 
     }
     // Read only: no lease taken, nothing appended, and a lake never
     // opened is not made by checking it.
-    let checked = match open(location, OpenMode::Read, root.seams()).await {
+    let opened = match read_only(location, root.seams(), open).await {
+        Ok(opened) => opened,
+        Err(f) => return failed(err, f, 3),
+    };
+    let checked = match opened {
         Err(e) if matches!(e.situation(), Some(Situation::NoLake { .. })) => {
             let what = format!("there is no lake `{lake}` to verify yet");
             let todo = "a lake is made by the first command that writes to it";

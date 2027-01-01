@@ -1314,10 +1314,9 @@ fn upgrade_is_no_command() {
 
 /// A writing command on a lake whose projection an older build laid out
 /// (lakelands#1151): its open rebuilds the projection, once.
-#[test]
-fn a_writing_command_rebuilds_a_projection_an_older_build_laid_out() {
-    let sh = Shell::on("older-layout", Backend::Store);
-    sh.lake();
+/// Lay the projection of `sh`'s lake out as an older build did. Its path,
+/// and the layout this build reads.
+fn laid_out_older(sh: &Shell) -> (PathBuf, i64) {
     let file = sh.root.join("lakes").join("finance.json");
     let mut at: lakelands_api::Location =
         serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
@@ -1346,7 +1345,14 @@ fn a_writing_command_rebuilds_a_projection_an_older_build_laid_out() {
          UPDATE meta SET v = {older} WHERE k = 'layout';"
     ))
     .unwrap();
-    drop(db);
+    (path, wanted)
+}
+
+#[test]
+fn a_writing_command_rebuilds_a_projection_an_older_build_laid_out() {
+    let sh = Shell::on("older-layout", Backend::Store);
+    sh.lake();
+    let (path, wanted) = laid_out_older(&sh);
     let run = sh.run(&["apply", &sh.fixture()]);
     assert_eq!(run.code, 0, "{}{}", run.out, run.err);
     // The disk, not the shell's store: the projection is laid out anew.
@@ -1364,6 +1370,43 @@ fn a_writing_command_rebuilds_a_projection_an_older_build_laid_out() {
         (wanted, 1),
         "the projection is at layout {wanted} again"
     );
+}
+
+/// A reader is refused a lake an older release laid out, and every command
+/// that only reads says the command that carries it up (lakelands#2411):
+/// `query`, which rebuilds the projection as it opens.
+#[test]
+fn a_reading_command_names_the_command_that_carries_an_older_lake_up() {
+    let sh = Shell::on("older-read", Backend::Store);
+    sh.lake();
+    let (path, wanted) = laid_out_older(&sh);
+    let to = sh.root.join("backup").display().to_string();
+    let reads: [(&[&str], u8); 5] = [
+        (&["feed"], 1),
+        (&["export"], 1),
+        (&["backup", "--to", &to], 1),
+        (&["settings"], 1),
+        (&["verify"], 3),
+    ];
+    for (args, code) in reads {
+        let s = sh.run(args);
+        assert_eq!(s.code, code, "{args:?}: {}{}", s.out, s.err);
+        assert!(
+            s.err.contains("has layout")
+                && s.err
+                    .contains("what to do: run a read with `lakelands query --cypher")
+                && !s.err.contains("lakelands rebuild"),
+            "{args:?}: {}",
+            s.err
+        );
+    }
+    let q = sh.run(&["query", "--cypher", "MATCH (n:invoice) RETURN n"]);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let now: i64 =
+        (db.query_row("SELECT v FROM meta WHERE k = 'layout'", [], |r| r.get(0))).unwrap();
+    assert_eq!(now, wanted, "{}{}", q.out, q.err);
+    let s = sh.run(&["feed"]);
+    assert_eq!(s.code, 0, "{}", s.err);
 }
 
 /// `build-ahead` beside the shell's writer, which holds the lake
@@ -1638,6 +1681,33 @@ fn a_principal_from_the_configuration_acts_under_its_grants() {
             &sh.run(&["ingest", &file, "--source", "bank", "--as", "reader"]),
             "error: refused: you hold no grant for this\n  what to do: act as a principal whose grants allow it, or ask the lake's owner for a grant\n",
         );
+    }
+}
+
+/// `feed --as` polls as that principal (lakelands#2411): one who is not
+/// shown every type reads the events of the types it is shown, without the
+/// log's hashes. Without `--as` the whole log is printed.
+#[test]
+fn feed_reads_the_log_as_the_principal_named() {
+    for backend in BACKENDS {
+        let sh = Shell::on("feed-as", backend);
+        sh.lake();
+        let applied = sh.run(&["apply", &sh.fixture()]);
+        assert_eq!(applied.code, 0, "{}", applied.err);
+        let config = r#"{"lakelands": 1, "owner": "owner", "principals": [
+        {"name": "clerk", "kind": "agent", "id": "clerk", "grants": {"types": {"invoice": {"default": "read"}}}}]}"#;
+        fs::write(sh.root.join("lakelands.json"), config).unwrap();
+        let all = sh.run(&["feed"]);
+        assert_eq!(all.code, 0, "{}", all.err);
+        let seen = sh.run(&["feed", "--as", "clerk"]);
+        assert_eq!(seen.code, 0, "{}", seen.err);
+        assert!(all.out.contains("\"name\":\"sys.setting\""), "{}", all.out);
+        assert!(!seen.out.contains("sys.setting"), "{}", seen.out);
+        assert!(seen.out.contains("\"name\":\"invoice\""), "{}", seen.out);
+        assert!(seen.out.lines().count() < all.out.lines().count());
+        let zero = format!("\"hash\":\"{}\"", "0".repeat(64));
+        assert!(!all.out.contains(&zero), "{}", all.out);
+        assert!(seen.out.lines().all(|l| l.contains(&zero)), "{}", seen.out);
     }
 }
 

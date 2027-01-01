@@ -22,6 +22,18 @@ it. These run beside it:
 
 Every other command takes the lease and is refused while it is held.
 
+A lake an older release wrote, and no writer has opened since, is refused
+to a command that only reads, which appends nothing and rebuilds nothing.
+Run a read with `lakelands query --cypher <STATEMENT>` once while the
+lease is free: it carries the lake up as it opens.
+
+## `lakelands feed [--from POSITION] [--kind KIND]… [--as NAME]`
+
+Without `--as` it prints the whole log. With `--as` it polls as that
+principal, resolved as `query` resolves it: only the events it may read
+are printed, and for a principal that is not shown everything, `hash` and
+`prev` are zeros (`docs/decisions/037-the-feed-over-a-network-door.md`).
+
 ## `lakelands ingest FILE --source ID [--map FILE] [--delivery ID] [--sealed-apart]`
 
 Feeds the lake from a file: one JSON source record per line, or CSV with
