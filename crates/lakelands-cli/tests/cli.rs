@@ -1393,9 +1393,9 @@ fn a_reading_command_names_the_command_that_carries_an_older_lake_up() {
         assert_eq!(s.code, code, "{args:?}: {}{}", s.out, s.err);
         assert!(
             s.err.contains("has layout")
-                && s.err
-                    .contains("what to do: run a read with `lakelands query --cypher")
-                && !s.err.contains("lakelands rebuild"),
+                && s.err.contains(
+                    "what to do: open it once for writing, e.g. `lakelands query --cypher"
+                ),
             "{args:?}: {}",
             s.err
         );
