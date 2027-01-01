@@ -28,12 +28,13 @@ use std::sync::{Arc, Mutex, Weak};
 use lakelands_api::engine::ProjectionView;
 use lakelands_api::error::lock;
 use lakelands_api::error::{Error, Situation};
-use lakelands_api::event::Event;
+use lakelands_api::event::{Event, EventBody};
 use lakelands_api::seam::FeedFilter;
 use lakelands_api::{Position, RecordKey, Result, SourceId, TypeName};
 
 use crate::exec::{self, Turn};
 use crate::lake::{Lake, Writer, read_only};
+use crate::log::Draft;
 
 /// The lake's road: the jobs that wait, oldest first, and whether a
 /// runner drives them.
@@ -83,6 +84,52 @@ pub(crate) trait Job: Send + 'static {
     /// here. A caller who went away stops nothing.
     fn end(&mut self, ended: Result<()>) {
         let _ = ended;
+    }
+}
+
+/// What this call of an act made in parts has appended.
+#[derive(Default)]
+pub(crate) struct Logged {
+    through: Option<Position>,
+    /// The act's `act_whole` is among it.
+    whole: bool,
+}
+
+impl Logged {
+    /// Append a part. The writer's tip says whether it is in the log,
+    /// whatever was answered.
+    pub(crate) fn append(&mut self, lake: &Lake, w: &mut Writer, drafts: Vec<Draft>) -> Result<()> {
+        let whole = (drafts.iter()).any(|d| matches!(d.body, EventBody::ActWhole { .. }));
+        let head = |w: &Writer| w.tip.as_ref().map(|t| t.0);
+        let before = head(w);
+        let appended = lake.append(w, drafts);
+        if head(w) != before {
+            self.through = head(w);
+            self.whole |= whole;
+        }
+        appended.map(drop)
+    }
+
+    /// `ended`, as the act's caller is answered: a failure says how far
+    /// the act is in the log.
+    pub(crate) fn answer(&self, ended: Result<()>) -> Result<()> {
+        ended.map_err(|cause| {
+            let (Some(at), whole) = (self.through, self.whole) else {
+                return cause;
+            };
+            match cause.situation() {
+                Some(Situation::ActUnfinished { .. }) => cause,
+                // `NotFolded` says `All`, which holds once the act is whole.
+                Some(Situation::NotFolded { .. }) if whole => cause,
+                _ => {
+                    let cause = Box::new(cause);
+                    Error::unavailable(match whole {
+                        true => Situation::ActUnfinished { at, cause },
+                        false => Situation::ActStopped { at, cause },
+                    })
+                }
+            }
+        })
     }
 }
 

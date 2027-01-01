@@ -269,7 +269,7 @@ async fn called(
     opts.all_or_nothing = !opts.quarantine_refused;
     let apart = opts.sealed_apart.then(|| Arc::new(Apart::default()));
     let places = placed(&mut BTreeMap::new(), false, &batch);
-    landed(lake, call, (&opts, apart), (0, batch, places))
+    landed(lake, call, (&opts, apart), (0, batch, places), &mut None)
         .await
         .map(Some)
 }

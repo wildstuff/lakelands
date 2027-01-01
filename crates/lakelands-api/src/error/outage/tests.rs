@@ -450,6 +450,8 @@ fn situations() -> Vec<(Situation, SendAgain, Written)> {
             W::All,
         ),
         (T::ActUnfinished { at, cause: cause() }, S::AsIs, W::All),
+        (T::ActStopped { at, cause: cause() }, S::AsIs, W::Part),
+        (T::AnsweredNot { at, cause: cause() }, S::UnderKey, W::All),
         (T::Moved, S::AsIs, W::Nothing),
         (T::TypesMoved, S::AsIs, W::Nothing),
         (T::TailOverran { tries: 2, bound: 1 }, S::AsIs, W::Unknown),

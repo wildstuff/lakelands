@@ -55,7 +55,7 @@ use crate::log::Draft;
 use crate::ontology::Ontology;
 use crate::preflight::{self, Act, Window};
 use crate::purge::{made_by, no_owner};
-use crate::road::{Job, Reach, Turned};
+use crate::road::{Job, Logged, Reach, Turned};
 use crate::writes::{self, Judging, Walked};
 
 /// The store's own seam under which the fold keeps the acts of removal
@@ -1343,6 +1343,7 @@ pub(crate) struct Remove {
     ahead: Option<crate::lake::scrub::Restate>,
     /// The restate under way, a page a turn (099).
     restate: Option<crate::lake::scrub::Restate>,
+    logged: Logged,
     answer: Option<tokio::sync::oneshot::Sender<Reported>>,
 }
 
@@ -1388,6 +1389,7 @@ pub(crate) fn owed(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dyn
             own: BTreeSet::new(),
             ahead: None,
             restate: None,
+            logged: Logged::default(),
             answer: None,
         }));
     }
@@ -1611,7 +1613,7 @@ impl Job for Remove {
         let Some(answer) = self.answer.take() else {
             return;
         };
-        let answered = ended.map(|()| {
+        let answered = self.logged.answer(ended).map(|()| {
             let report = self.report.take().expect("a whole remove has its report");
             (report, std::mem::take(&mut self.own))
         });
@@ -1727,9 +1729,6 @@ impl Remove {
             self.restating(t)?;
             return self.restate_turn(t, w, through);
         }
-        // INTERIM: lakelands#2395 — an outage in a later turn does not say
-        // that the parts before it were written. Goes when it is wrapped so
-        // that `written` answers `Part`.
         let next = match self.act {
             None => self.begin(lake, w, view.as_ref())?,
             Some(_) => self.part_turn(lake, w, view.as_ref())?,
@@ -2041,7 +2040,7 @@ impl Remove {
         let fit = crate::parts::take_closes(&mut self.closes, room);
         drafts.extend(fit.into_iter().map(|c| Draft::system(now, c)));
         let (mut part, whole) = self.fill(lake, (w, view), now, room, drafts)?;
-        lake.append(&mut *w, std::mem::take(&mut part))?;
+        self.logged.append(lake, w, std::mem::take(&mut part))?;
         self.position = w.tip.as_ref().map_or(Position::GENESIS, |t| t.0);
         self.act = Some(at);
         // The keys the act destroys go in its first turn, so nothing a
@@ -2108,7 +2107,7 @@ impl Remove {
         let now = lake.clock(w);
         let room = usize::try_from(lake.limits.part_events.max(1)).unwrap_or(usize::MAX);
         let (mut part, whole) = self.fill(lake, (w, view), now, room, Vec::new())?;
-        lake.append(&mut *w, std::mem::take(&mut part))?;
+        self.logged.append(lake, w, std::mem::take(&mut part))?;
         self.position = w.tip.as_ref().map_or(Position::GENESIS, |t| t.0);
         if let Some(report) = self.report.as_mut() {
             report.position = self.position;
@@ -2172,6 +2171,7 @@ pub(crate) fn start(
         own: BTreeSet::new(),
         ahead: None,
         restate: None,
+        logged: Logged::default(),
         answer,
     };
     crate::road::send(lake, Box::new(job));

@@ -39,7 +39,7 @@ use std::time::Duration;
 use futures_core::Stream;
 use lakelands_api::catalog::{CommitStream, SourceStream};
 use lakelands_api::engine::ProjectionView;
-use lakelands_api::error::{Act, Case, Place, Refusal, Said, Situation, lock};
+use lakelands_api::error::{Act, Case, Place, Refusal, Said, Situation, Written, lock};
 use lakelands_api::event::{EventBody, EventId, Sealed};
 use lakelands_api::id::KeyId;
 use lakelands_api::principal::WriteContext;
@@ -621,7 +621,7 @@ fn judge(
             }
             // A record refused names itself and where its window began,
             // which nothing from was written (016, lakelands#1043); an
-            // outage does not.
+            // outage is no record's.
             // A conflict refuses the call whole, as a gate failure does
             // (135).
             Err(e @ Error::Conflict { .. }) if refuse => return Err(ingested(e, index, first, r)),
@@ -1197,22 +1197,30 @@ fn version_id(
 }
 
 /// The refusal `e` of the record `r`, at `index` in its stream, its window
-/// begun at `first`; an outage as it is, since it is no record's.
+/// begun at `first`; an outage as it is, since it is no record's and
+/// [`run`] names its window.
 fn ingested(
     e: lakelands_api::Error,
     index: u64,
     first: u64,
     r: &SourceRecord,
 ) -> lakelands_api::Error {
-    // INTERIM: lakelands#2395 — an outage in a window after the first does
-    // not say that the windows before it were written. Goes when it is
-    // wrapped so that `written` answers `Part`.
     if matches!(e, lakelands_api::Error::Unavailable { .. }) {
         return e;
     }
+    of_window(e, index, first, (&r.ty, &r.key))
+}
+
+/// `e`, met in the window begun at `first`, naming the record at `index`.
+fn of_window(
+    e: lakelands_api::Error,
+    index: u64,
+    first: u64,
+    (ty, key): (&TypeName, &RecordKey),
+) -> lakelands_api::Error {
     let record = lakelands_api::error::RecordName::Of {
-        ty: r.ty.clone(),
-        key: r.key.clone(),
+        ty: ty.clone(),
+        key: key.clone(),
     };
     lakelands_api::Error::Ingested {
         index,
@@ -1372,6 +1380,11 @@ async fn next_before(
     }
 }
 
+/// A window's length from now.
+fn soon() -> tokio::time::Instant {
+    tokio::time::Instant::now() + WINDOW
+}
+
 /// `r` as a call with `opts` takes it, its form alone looked at.
 fn taken(r: &mut SourceRecord, opts: &IngestOpts, named: Option<&DeliveryId>) -> Result<()> {
     // A record that names the call's own delivery is in it: there is no
@@ -1409,12 +1422,14 @@ fn placed(
 }
 
 /// One window of a call with `opts`, decided on the blocking pool, and its
-/// answer.
+/// answer. A failure met after the window's append leaves its position in
+/// `after`.
 async fn landed(
     lake: &Arc<Lake>,
     (who, context, source): (Principal, WriteContext, SourceId),
     (opts, apart): (&IngestOpts, Option<Arc<Apart>>),
     records: (u64, Vec<SourceRecord>, Vec<u64>),
+    after: &mut Option<Position>,
 ) -> Result<Committed> {
     let (d, r) = (opts.delivery.clone(), opts.run.clone());
     let (whole, quarantine) = (opts.whole_records, opts.quarantine_refused);
@@ -1432,7 +1447,8 @@ async fn landed(
     if opts.defer_computed_fields {
         crate::backed::apart(lake, std::mem::take(&mut own));
     }
-    if let Some(last) = crate::backed::settle_after(lake, &own).await? {
+    let settled = crate::backed::settle_after(lake, &own).await;
+    if let Some(last) = settled.inspect_err(|_| *after = Some(c.position))? {
         c.position = c.position.max(last);
     }
     Ok(c)
@@ -1508,7 +1524,26 @@ pub fn run(
             next += batch.len() as u64;
             let at = placed(&mut places, opts.run.is_some(), &batch);
             let call = (who.clone(), context.clone(), source.clone());
-            let answer = landed(&lake, call, (&opts, apart.clone()), (first, batch, at)).await;
+            let head = (batch[0].ty.clone(), batch[0].key.clone());
+            let (window, mut after) = ((first, batch, at), None);
+            let mut answer = landed(&lake, call, (&opts, apart.clone()), window, &mut after).await;
+            // An outage is the window's, and says so where records before
+            // it were written, or this window's were and more follow.
+            if let Err(e @ Error::Unavailable { .. }) = &answer
+                && (first > 0
+                    || (after.is_some() || e.written() == Written::All)
+                        && !ended
+                        && !matches!(next_before(&mut records, Some(soon())).await, Some(None)))
+            {
+                // A first window's `written` is its cause's to say.
+                answer = answer.map_err(|e| {
+                    let e = match after {
+                        Some(at) if first == 0 => crate::doors::answered_not(at, e),
+                        _ => e,
+                    };
+                    of_window(e, first, first, (&head.0, &head.1))
+                });
+            }
             if let Ok(c) = &answer {
                 opts.delivery.clone_from(&c.delivery);
             }

@@ -60,13 +60,8 @@ impl Error {
     }
 
     /// What the failed call left in the lake. It speaks of the step that
-    /// raised the error. Of a call made of several writes, an ingest of
-    /// more than one window or an erasure of more than one turn, an outage
-    /// in a later one may answer `Nothing` after earlier ones were written,
-    /// or `All` while what was to follow is not. An outage met after the
-    /// append, while the answer is made, may answer `Nothing` too. For a
-    /// `Refusal::Unanswered`, `Nothing` speaks of this retry only: the first
-    /// call is in the log.
+    /// raised the error. For a `Refusal::Unanswered`, `Nothing` speaks of
+    /// this retry only: the first call is in the log.
     pub fn written(&self) -> Written {
         self.answers().1
     }
@@ -79,9 +74,9 @@ impl Error {
             | Error::Unbound { .. } => (SendAgain::AfterChange, Written::Nothing),
             Error::Unavailable { situation } => Situation::answers(situation),
             Error::Accepting { error, .. } => error.answers(),
-            // The windows before this one were written.
+            // The windows before this one were written, or more follow it.
             Error::Ingested { from, error, .. } => match error.answers() {
-                (send, Written::Nothing) if *from > 0 => (send, Written::Part),
+                (send, written) if *from > 0 || written == Written::All => (send, Written::Part),
                 answers => answers,
             },
             Error::Unknown(_) => (SendAgain::Unknown, Written::Unknown),

@@ -1543,6 +1543,7 @@ belongs in the suite, not beside one engine:
 - `an_erase_destroys_the_keys_whose_values_it_all_takes` — 126 (lakelands#1935): `p1` in `own`, sealed apart, alone: its erase names and destroys `own`'s key and passes `require_shredded`; `p2` and `p3` together in `both`: `p2`'s erase destroys no key, names none, redacts `p2`'s name and leaves `p3`'s, and is refused under `require_shredded`; `q1` of `pair` in `box`, its two erasable members in one box: the erase of `a` leaves the key and `b` read plain, the later erase of `b` destroys it
 - `an_owed_erase_does_not_lend_its_key_to_the_next_call` — 126 (lakelands#1935): `p1` is written in `d` by `crm`, sealed apart; its erase appends with the key store failing to destroy `d`'s key, the act owed; a writer opened again writes `p2` in `d`, under a new key; once the owed finish runs, `p2` reads its name and `p1` reads its name erased, and the key store holds the new key alone
 - `an_erase_destroys_no_key_of_another_source_with_its_id` — 126 (lakelands#1935): under a key store that numbers each source's keys apart from `s1`, `crm` writes `p1` in `d` and `erp` writes `p1` and `p2` in `e`, both sealed apart, each under its key `s1`; the erase of `p1` names `s1` and destroys `crm`'s key alone: `erp`'s `s1`, which still seals `p2`, is held, and `p2` reads `Cy`, after the erase, after a writer opened again and the act's finish ran, and after a rebuild
+- `a_dismissal_whose_key_is_not_destroyed_leaves_the_lake_writable` — 065 (lakelands#2395): a dismissal of a quarantined record sealed apart whose key store fails to destroy its key answers `ActUnfinished` through the head; the next write lands, and the next writer's open of the lake destroys the key
 
 **seen before**
 
@@ -1666,6 +1667,15 @@ belongs in the suite, not beside one engine:
 - `a_record_of_a_type_its_caller_may_write_none_of_drops_its_window` — 135: a record its `open` or a `hold` stages of a type its caller's grant lets it write no record of, by a pair it cannot apply or admitting none, or keeps from it by a type grant or the lake's default, is refused as it is staged as a windowless ingest under that grant is, `writes_only_unappliable` for the pair, writes nothing and drops the window
 - `a_window_is_unknown_to_another_principal` — 135: a window is its principal's: another that names it is refused `ingest_window_unknown`, and may hold one of the same name beside it
 - `a_window_held_when_its_lake_is_reopened_is_unknown` — 135: a lake opened again holds no window, so its next call is refused `ingest_window_unknown` and nothing staged before is written
+
+**outages**
+
+- `an_ingest_failed_in_its_second_window_says_part_of_it_was_written` — 016 (lakelands#2395): an ingest of five records in windows of two whose second window's append fails answers `Ingested` naming that window's first record, `Written::Part`; the log holds the first window alone, and the ingest sent again lands the rest
+- `a_removal_failed_in_a_later_turn_says_it_is_in_the_log_in_part` — 099 (lakelands#2395): a removal of more records than a turn's room whose second turn's append fails answers `ActStopped` through the head, `Written::Part`; repeated it appends the rest alone and one `act_whole`
+- `a_purge_failed_in_a_later_turn_says_it_is_in_the_log_in_part` — 099 (lakelands#2395): a purge in parts of one whose second turn's append fails answers `ActStopped` through the head, `Written::Part`; repeated it retires the rest alone, each record once
+- `a_forgetting_failed_in_a_later_turn_says_it_is_in_the_log_in_part` — 099 (lakelands#2395): a forgetting in parts of one whose second turn's append fails answers `ActStopped` through the head, `Written::Part`; repeated it retires the rest alone, each record once
+- `a_write_whose_answer_fails_after_its_append_says_it_is_in_the_log` — 016 (lakelands#2395): a write that fires a trigger, failed at each view of the projection it makes in turn, answers `Written::All` wherever its event is in the log, `AnsweredNot` where naming what it set off failed
+- `a_setting_whose_build_fails_says_it_is_in_the_log` — 016 (lakelands#2395): a `view_kept.<view>` setting on a view with records, failed at each view of the projection it makes in turn, answers `Written::All` wherever its event is in the log, `AnsweredNot` where the build after it failed
 
 **aging**
 

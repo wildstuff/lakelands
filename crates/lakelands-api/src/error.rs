@@ -80,7 +80,8 @@ pub enum Error {
         #[serde(with = "closed")]
         situation: Box<Situation>,
     },
-    /// A record of an ingest's stream was refused (lakelands#1043): its
+    /// A record of an ingest's stream was refused (lakelands#1043), or a
+    /// later window of it met an outage, named by its first record: its
     /// place in the stream, counted from 0; the place of the first record
     /// of its window, from which nothing was written; the record, by the
     /// type and key its source sent; and the refusal. On the wire it is
@@ -749,6 +750,13 @@ impl fmt::Display for Error {
                 error,
                 quarantine_full,
             } => {
+                if matches!(**error, Error::Unavailable { .. }) {
+                    let from = "the window from record";
+                    return write!(
+                        f,
+                        "{from} {index} of the stream ({record}) on failed: {error}"
+                    );
+                }
                 write!(f, "record {index} of the stream ({record}): {error}")?;
                 if let Some(full) = quarantine_full {
                     let max = full.max;

@@ -69,7 +69,7 @@ use crate::lake::{Lake, PAGE, Staged, Writer, every, owing_now};
 use crate::log::Draft;
 use crate::ontology::Ontology;
 use crate::preflight::{self, Act, Window};
-use crate::road::{Job, Reach, Turned};
+use crate::road::{Job, Logged, Reach, Turned};
 use crate::writes;
 
 /// How many co-owned records a refusal names, and how many referring
@@ -979,6 +979,7 @@ pub(crate) fn owed(_lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dy
                 act: Some(at),
                 position: at,
                 own: BTreeSet::new(),
+                logged: Logged::default(),
                 answer: None,
             }) as Box<dyn Job>
         })
@@ -1026,6 +1027,7 @@ pub(crate) struct Purge {
     /// The last position the act wrote.
     position: Position,
     own: BTreeSet<Position>,
+    logged: Logged,
     answer: Option<tokio::sync::oneshot::Sender<Reported>>,
 }
 
@@ -1083,7 +1085,7 @@ impl Job for Purge {
         let Some(answer) = self.answer.take() else {
             return;
         };
-        let answered = ended.map(|()| {
+        let answered = self.logged.answer(ended).map(|()| {
             let report = self.report.take().expect("a whole purge has its report");
             (report, std::mem::take(&mut self.own))
         });
@@ -1311,7 +1313,7 @@ impl Purge {
                 drafts.push(Draft::system(now, EventBody::ActWhole { act }));
             }
             drop(view);
-            lake.append(&mut *w, drafts)?;
+            self.logged.append(lake, w, drafts)?;
             self.position = w.tip.as_ref().map_or(Position::GENESIS, |t| t.0);
             self.act = Some(act);
             if whole {
@@ -1351,7 +1353,7 @@ impl Purge {
         let room = usize::try_from(lake.limits.part_events.max(1)).unwrap_or(usize::MAX);
         let (drafts, whole) = self.part(lake, (w, view.as_ref()), now, room)?;
         drop(view);
-        lake.append(&mut *w, drafts)?;
+        self.logged.append(lake, w, drafts)?;
         self.position = w.tip.as_ref().map_or(Position::GENESIS, |t| t.0);
         if whole {
             let mut report = self.report.take().expect("an act's part has its report");
@@ -1390,6 +1392,7 @@ pub(crate) fn start(
         act: None,
         position: Position::GENESIS,
         own: BTreeSet::new(),
+        logged: Logged::default(),
         answer,
     };
     crate::road::send(lake, Box::new(job));

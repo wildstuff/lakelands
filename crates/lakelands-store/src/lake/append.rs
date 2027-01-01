@@ -38,18 +38,28 @@ impl Lake {
     ) -> Result<Vec<Event>> {
         self.durable(w, &lease, &stored)?;
         // An erase of a quarantined row, the act's or a close's, destroys
-        // its delivery's apart keys once it is durable (115).
-        for e in &events {
-            if let EventBody::ValuesErased {
-                selection: lakelands_api::write::Selection::Quarantined(id),
-                apart,
-                ..
-            } = &e.body
-            {
-                self.keys.destroy_apart(&id.source, apart)?;
+        // its delivery's apart keys once it is durable (115). The append
+        // lands first: a destruction that fails leaves the writer at the log.
+        let at = events.last().map(|e| e.position);
+        let doomed: Vec<_> = events
+            .iter()
+            .filter_map(|e| match &e.body {
+                EventBody::ValuesErased {
+                    selection: lakelands_api::write::Selection::Quarantined(id),
+                    apart,
+                    ..
+                } => Some((id.source.clone(), apart.clone())),
+                _ => None,
+            })
+            .collect();
+        let landed = self.landed(w, events, reads);
+        for (source, apart) in &doomed {
+            if let Err(cause) = self.keys.destroy_apart(source, apart) {
+                let (at, cause) = (at.expect("an erasing event"), Box::new(cause));
+                return Err(Error::unavailable(Situation::ActUnfinished { at, cause }));
             }
         }
-        self.landed(w, events, reads)
+        landed
     }
 
     /// The engine's append of `stored` under `lease`, timed, a refusal
