@@ -548,9 +548,8 @@ fn an_order_entry_is_kept_apart_from_the_records() {
 /// entries the extreme reads its next holder from are there.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_fold_keeps_an_extremes_order_apart_from_the_records() {
-    use lakelands_api::ontology::StorageKind;
-    use lakelands_api::seam::{Seams, VIEW_KEPT_SETTING};
-    use lakelands_conformance::fixture::{Lake, field, type_decl, view_of};
+    use lakelands_api::seam::Seams;
+    use lakelands_conformance::fixture::kept_extremes;
     use std::sync::Arc;
 
     let Some(url) = common::url_or_skip("the pg test of the fold's order entries") else {
@@ -565,40 +564,7 @@ async fn the_fold_keeps_an_extremes_order_apart_from_the_records() {
     let store = lakelands_store::open(location, seams, OpenMode::Create)
         .await
         .unwrap();
-    let l = Lake::of(store.as_ref());
-    l.declare(type_decl(
-        "line",
-        vec![
-            field("g", StorageKind::Text),
-            field("n", StorageKind::Number),
-        ],
-    ))
-    .await
-    .unwrap();
-    let fields = vec![
-        field("g", StorageKind::Text),
-        field("low", StorageKind::Number),
-        field("high", StorageKind::Number),
-    ];
-    l.declare(view_of(
-        "ends",
-        "line",
-        &["g"],
-        fields,
-        &[("low", "min(n)"), ("high", "max(n)")],
-    ))
-    .await
-    .unwrap();
-    l.set(&format!("{VIEW_KEPT_SETTING}ends"), json!(true))
-        .await
-        .unwrap();
-    for (key, fields) in [
-        ("a", json!({"g": "x", "n": 9})),
-        ("b", json!({"g": "x", "n": 5})),
-    ] {
-        l.upsert("line", key, fields).await.unwrap();
-    }
-    drop(l);
+    kept_extremes(store.as_ref()).await;
     drop(store);
     let records = common::settled(
         &url,
