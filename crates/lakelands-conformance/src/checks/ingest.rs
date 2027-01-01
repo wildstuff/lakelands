@@ -338,6 +338,24 @@ async fn an_ingested_record_carrying_a_field_the_source_does_not_write_is_refuse
         "a source record with an empty key that carries `verdict` is refused for its key \
          first, as invalid naming no field; it answered {err:?}"
     );
+    // Carrying the authored field unchanged is refused alike.
+    let fields = json!({"verdict": "approved"});
+    l.upsert("feed", "k2", fields.clone()).await?;
+    let before = store.head().await.must("reading the head")?;
+    let same = vec![source_record("feed", "k2", fields)];
+    let what = "ingesting the authored `verdict` as `k2` already holds it";
+    let answer = l.ingest("bank", same).await;
+    let err = refused_unmoved(store.as_ref(), before, what, answer).await?;
+    ensure!(
+        matches!(
+            &err,
+            Error::Refused {
+                reason: Refusal::WrongDoor,
+                ..
+            }
+        ),
+        "{what} must be refused as the wrong door; it failed with {err:?}"
+    );
     // A key or a type holding NUL is refused as `upsert` refuses it, alone
     // or among good records, never sent to the engine (lakelands#1030).
     let good = || source_record("feed", "k3", json!({"body": "text"}));
@@ -461,6 +479,14 @@ async fn ingest_skips_redeliveries_and_unchanged_records_but_writes_a_revert(sto
          {:?} at version {}",
         value(&rec, "body"),
         rec.version
+    );
+    let both = [body("two"), body("one")].concat();
+    let windows = l.ingest("wire", both).await;
+    let got = committed(&windows.must("ingesting a change and its revert at once")?);
+    ensure!(
+        got == (2, 0),
+        "a change and its revert in one window are two writes; (written, already there) \
+         is {got:?}"
     );
     Ok(())
 }

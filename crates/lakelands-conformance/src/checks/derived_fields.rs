@@ -367,10 +367,21 @@ async fn a_derived_field_reading_a_function_is_recomputed_when_the_function_chan
         "`scaled` must be computed by `scaled` (net * 2) as 6; it reads {:?}",
         value(&r, "scaled")
     );
+    let version = (r.meta.get("scaled")).and_then(|m| m.procedure_version.as_deref());
+    ensure!(
+        version == Some("1"),
+        "`scaled` must name version 1 of its function; it names {version:?}"
+    );
+    let written = r.version;
 
     l.declare_as(scaled("net * 3")?, "declaring `scaled` as net * 3")
         .await?;
     let r = l.read("bill", "b").await?;
+    ensure!(
+        r.version == written,
+        "no write touched `b`, so its version stays {written}; it reads {}",
+        r.version
+    );
     let meta = (r.meta.get("scaled")).map(|m| (m.procedure.clone(), m.procedure_version.clone()));
     let want = (Some("scaled".to_owned()), Some("2".to_owned()));
     ensure!(
@@ -378,6 +389,13 @@ async fn a_derived_field_reading_a_function_is_recomputed_when_the_function_chan
         "after `scaled` became net * 3 (version 2), the record's `scaled` must be \
          recomputed to 9 and name the procedure `scaled` at version 2; it reads {:?} \
          with procedure and version {meta:?}",
+        value(&r, "scaled")
+    );
+    store.rebuild().await.must("rebuilding the projection")?;
+    let r = l.read("bill", "b").await?;
+    ensure!(
+        decimal(value(&r, "scaled")) == Some(dec("9")),
+        "a replay recomputes `scaled` as 9 too; it reads {:?}",
         value(&r, "scaled")
     );
     Ok(())

@@ -1180,7 +1180,7 @@ check! { EXECUTOR_KEPT = an_external_verbs_output_is_kept_through_a_compact, "13
 async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_position(
     store: Store,
 ) -> Held {
-    use crate::backing::executed;
+    use crate::backing::{executed, outage};
     use lakelands_api::IdempotencyKey;
     let l = Lake::of(store.as_ref());
     let Lake { cat, own } = &l;
@@ -1199,7 +1199,11 @@ async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_po
          bound; it said {said:?}"
     );
     let key = "executor-job";
-    l.upsert("job", key, json!({"status": "open"})).await?;
+    let upserted = l.upsert("job", key, json!({"status": "open"})).await?;
+    ensure!(
+        matches!(upserted, Outcome::Applied { output: None, .. }),
+        "only an external verb carries an output; an upsert answered {upserted:?}"
+    );
     let dispatch = |payload: serde_json::Value, opts: WriteOpts| {
         let (cat, own) = (cat.clone(), own.clone());
         async move {
@@ -1237,7 +1241,12 @@ async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_po
          outcome carries {output} after {} runs",
         executed(key)
     );
-    let recorded = outputs_from(store.as_ref(), *position).await?;
+    let recorded = events_from(store.as_ref(), *position).await?;
+    ensure!(
+        recorded.first().map(|e| e.body.kind()) == Some("verb_called"),
+        "the outcome answers the position of the verb's own `verb_called` event; from \
+         {position} the log holds {recorded:?}"
+    );
     ensure!(
         recorded.iter().any(|e| e.cause == Some(*position)
             && matches!(&e.body, lakelands_api::event::EventBody::OutputRecorded { output: Some(o), .. } if o == output)),
@@ -1246,9 +1255,13 @@ async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_po
     );
 
     // A retry answers the first call's outcome, position and output
-    // alike, and runs nothing again.
+    // alike, after other writes too, appending and running nothing.
+    l.upsert("job", "executor-other", json!({"status": "open"}))
+        .await?;
+    let before = store.head().await.must("reading the head")?;
     let again = dispatch(json!({}), once);
     let again = again.await.must("retrying `dispatch`")?;
+    head_unmoved(store.as_ref(), before, "retrying `dispatch`").await?;
     ensure!(
         again == replay_of(&first) && executed(key) == 1,
         "a retry with the same idempotency key answers the first outcome, {first:?}, and \
@@ -1278,7 +1291,7 @@ async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_po
     ensure!(
         matches!(&failed, Outcome::Applied { position, output: Some(o), .. }
             if *position <= head
-                && o["error"] == "unavailable"),
+                && serde_json::from_value::<Error>(o.clone()).is_ok_and(|e| e == outage())),
         "an executor that fails does not undo the verb: the outcome is `applied` at a real \
          position with the error's wire form as its output; it answered {failed:?}"
     );

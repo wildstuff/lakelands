@@ -95,18 +95,24 @@ async fn a_principal_who_may_write_only_some_fields_cannot_retire(store: Store) 
          granted; it failed with {err:?}"
     );
     // Write on the type as a whole, except `amount`: still not every field.
-    let mut most = field_writer(store.as_ref(), "most", "invoice", &["status"]);
+    let amount_read = [("amount", Access::Read)];
+    let mut most = field_access(store.as_ref(), "most", "invoice", &amount_read);
     let grants = most
         .grants
         .types
         .get_mut(&invoice)
         .expect("field_writer grants the type");
     grants.default = Some(Access::Write);
-    grants.fields.insert("amount".into(), Access::Read);
     let before = store.head().await.must("reading the head")?;
-    cat.retire(&most, &invoice, &"i".into(), WriteOpts::default())
+    let err = cat
+        .retire(&most, &invoice, &"i".into(), WriteOpts::default())
         .await
         .must_fail("retiring `i` with write on the type but not on `amount`")?;
+    ensure!(
+        matches!(reason(&err), Some(Refusal::NotGranted)),
+        "one field it may only read keeps it from retiring, as not granted; it failed \
+         with {err:?}"
+    );
     head_unmoved(store.as_ref(), before, "retiring without write on `amount`").await?;
 
     let all = field_writer(store.as_ref(), "keeper", "invoice", &["status", "amount"]);
