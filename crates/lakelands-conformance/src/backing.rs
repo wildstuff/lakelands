@@ -40,7 +40,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use async_trait::async_trait;
-use lakelands_api::error::{Case, Detail, Exchange, Remote, Situation};
+use lakelands_api::error::{Case, Detail, Doing, Exchange, Part, Remote, Situation};
 use lakelands_api::seam::{
     CallCause, EmbedBackend, FunctionBacking, FunctionCall, RerankCall, Reranker,
 };
@@ -545,11 +545,20 @@ impl lakelands_api::seam::VerbExecutor for Executor {
             return Err(Error::refused(None, lakelands_api::Refusal::NotGranted));
         }
         if invocation.payload.get("fail") == Some(&Value::Bool(true)) {
-            let name = invocation.verb.to_string();
-            return Err(fail(Remote::Executor { name }));
+            return Err(outage());
         }
         Ok(serde_json::json!({"done": invocation.verb.as_str(), "record": key}))
     }
+}
+
+/// The executor's outage, in words of its own: a check holds the
+/// recorded output to exactly this error.
+pub fn outage() -> Error {
+    Error::unavailable(Situation::Storage {
+        doing: Doing::Write,
+        part: Part::Projection,
+        detail: Detail::scrubbed("the bank is closed"),
+    })
 }
 
 /// The executors every harness binds.
