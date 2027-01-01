@@ -53,9 +53,21 @@ impl Lake {
             })
             .flatten()
             .collect();
+        // Beside a write, the act is the store's own: its caller is told
+        // that the write is in the log, not that an act is to be repeated.
+        let act = events.iter().all(|e| {
+            use EventBody::{QuarantineClosed, ValuesErased};
+            matches!(e.body, ValuesErased { .. } | QuarantineClosed { .. })
+        });
         let landed = self.landed(w, events, reads);
         if let (false, Some(at)) = (doomed.is_empty(), at) {
-            self.destroy_apart_of(&doomed, at)?;
+            self.destroy_apart_of(&doomed, at).map_err(|e| match e {
+                Error::Unavailable { situation } if !act => Error::unavailable(match *situation {
+                    Situation::ActUnfinished { at, cause } => Situation::KeyKept { at, cause },
+                    other => other,
+                }),
+                e => e,
+            })?;
         }
         landed
     }

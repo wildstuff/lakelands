@@ -156,10 +156,10 @@ pub(crate) fn erase(
         Ok((appended, last))
     })()
     .map_err(|cause: Error| {
-        // An append that landed unfolded names the position itself.
+        // An append that landed unfolded is in the log through the tip.
         let at = match cause.situation() {
             Some(Situation::ActUnfinished { .. }) => None,
-            Some(Situation::NotFolded { from, .. }) => Some(*from),
+            Some(Situation::NotFolded { .. }) => w.tip.as_ref().map(|t| t.0),
             _ => logged,
         };
         match at {

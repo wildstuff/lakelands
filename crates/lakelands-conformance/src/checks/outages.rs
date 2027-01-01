@@ -385,3 +385,37 @@ async fn an_erase_failed_after_its_append_says_it_is_in_the_log(
     .await
     .map(drop)
 }
+
+check! { OUTAGE_ERASE_UNFOLDED = an_erase_that_is_not_folded_names_the_last_position_it_appended, "115 (lakelands#2395): an erase of an open quarantined record, which appends its `values_erased` and the record's close, and whose fold fails answers `ActUnfinished` through the head, the second of the two", given }
+
+async fn an_erase_that_is_not_folded_names_the_last_position_it_appended(
+    store: Store,
+    given: Given,
+) -> Held {
+    let fails: Fails = Arc::default();
+    let store = faulty(store, &given, &fails).await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(super::erasable::person()).await?;
+    let row = json!({"id": "q", "name": "Quin", "zz": 1});
+    let refused = vec![source_record("person", "q", row)];
+    super::quarantine::fed(&l, &l.own, "crm", super::quarantine::kept("page"), refused)
+        .await
+        .must("ingesting a refused record")?;
+    let before = head(store.as_ref()).await?;
+    let selection = Selection::Quarantined(super::quarantine::qid("crm", "page", 0));
+    fails[22].store(1, Ordering::SeqCst);
+    let answer = store.erase_values(&selection, false, None, false).await;
+    fails[14].store(0, Ordering::SeqCst);
+    (store.erase_values(&selection, false, None, false).await).must("sending the erase again")?;
+    let events = events_after(store.as_ref(), before).await?;
+    let last = events.last().map_or(before, |e| e.position);
+    ensure!(
+        events.len() == 2
+            && matches!(&answer, Err(Error::Unavailable { situation })
+                if matches!(&**situation, Situation::ActUnfinished { at, cause } if *at == last
+                    && matches!(cause.situation(), Some(Situation::NotFolded { .. })))),
+        "the erase is in the log through {last}, in {} events, and not folded: {answer:?}",
+        events.len()
+    );
+    Ok(())
+}

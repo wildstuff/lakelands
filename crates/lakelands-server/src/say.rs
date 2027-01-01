@@ -271,7 +271,9 @@ impl From<Error> for Failure {
             Error::Unavailable { situation }
                 if matches!(
                     **situation,
-                    Situation::ActStopped { .. } | Situation::AnsweredNot { .. }
+                    Situation::ActStopped { .. }
+                        | Situation::AnsweredNot { .. }
+                        | Situation::KeyKept { .. }
                 ) =>
             {
                 "do what the message says".to_owned()
