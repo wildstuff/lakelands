@@ -21,7 +21,8 @@ use lakelands_api::read::{Find, Found};
 use lakelands_api::seam::SETTING_TYPE;
 
 use super::builds::{
-    chunked, chunked_mortal, dies_building, late, polled, rows, until_appended, until_logged,
+    chunked, chunked_mortal, dies_building, late, polled, read_past_the_take_back, rows, setting,
+    until_appended, until_logged,
 };
 use super::export::Scratch;
 use super::forgotten::Fails;
@@ -162,13 +163,7 @@ async fn a_kept_view_building_in_parts_answers_as_the_lake_did_before(
             Ok::<_, Failure>(())
         }
     };
-    let setter = {
-        let l = &l;
-        async move {
-            l.set(KEPT, json!(true)).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, KEPT, json!(true));
     let out = join_all(vec![Box::pin(setter), Box::pin(reader)]).await;
     out[0].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
     out[1].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
@@ -224,13 +219,7 @@ async fn a_record_written_beside_a_kept_build_is_in_its_group_once_it_is_kept(
             Ok::<_, Failure>(())
         }
     };
-    let setter = {
-        let l = &l;
-        async move {
-            l.set(KEPT, json!(true)).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, KEPT, json!(true));
     let out = join_all(vec![Box::pin(writer), Box::pin(setter)]).await;
     out[0].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
     out[1].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
@@ -413,32 +402,11 @@ async fn a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean(
             beside.store(true, Ordering::SeqCst);
             // Reads go on until the take-back has landed and a read is
             // taken after it.
-            let mut after_the_take_back = 0;
-            for _ in 0..4_000 {
-                let got = groups(l, "by_s").await?;
-                seen.lock().expect("the answers").push(got);
-                if l.read(SETTING_TYPE, KEPT).await.is_err() {
-                    after_the_take_back += 1;
-                    if after_the_take_back == 3 {
-                        break;
-                    }
-                }
-                pause(Duration::from_millis(1)).await;
-            }
-            ensure!(
-                after_the_take_back > 0,
-                "no read was taken after the take-back landed: the reads did not span it"
-            );
+            read_past_the_take_back(l, KEPT, &seen, || groups(l, "by_s")).await?;
             Ok::<_, Failure>(())
         }
     };
-    let setter = {
-        let l = &l;
-        async move {
-            l.set(KEPT, json!(true)).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, KEPT, json!(true));
     let taker = {
         let beside = beside.clone();
         let l = &l;
@@ -483,13 +451,7 @@ async fn a_kept_setting_set_again_after_a_take_back_is_whole(store: Store, given
     let l = rows(store.as_ref(), size).await?;
     by_s(&l).await?;
     let before = groups(&l, "by_s").await?;
-    let setter = {
-        let l = &l;
-        async move {
-            l.set(KEPT, json!(true)).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, KEPT, json!(true));
     // Set once the take-back is sent, with the setting in force: until then
     // its record is absent too, and a set would race the first one.
     let retiring = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -608,13 +570,7 @@ async fn a_kept_group_whose_smallest_record_moves_beside_the_build_answers_its_n
             Ok::<_, Failure>(())
         }
     };
-    let setter = {
-        let l = &l;
-        async move {
-            l.set(KEPT, json!(true)).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, KEPT, json!(true));
     let out = join_all(vec![Box::pin(setter), Box::pin(writer)]).await;
     out[0].as_ref().doing("the setting")?;
     out[1].as_ref().doing("the write")?;
@@ -672,19 +628,15 @@ async fn a_kept_view_over_a_view_starts_after_its_inner_view_is_kept(
             // `building`: the outer view's setting was appended before it,
             // and by then the outer is either started or still not asked,
             // never made.
-            let mut building = false;
-            for _ in 0..20_000 {
-                if matches!(
+            let building = polled(20_000, || async {
+                Ok(matches!(
                     keeping(l, "by_s").await?,
                     Some(Kept::Computed {
                         why: NotKept::Building
                     })
-                ) {
-                    building = true;
-                    break;
-                }
-                pause(Duration::from_millis(1)).await;
-            }
+                ))
+            })
+            .await?;
             ensure!(
                 building,
                 "the inner view's build never answered `building`, so nothing shows where the \
@@ -708,15 +660,13 @@ async fn a_kept_view_over_a_view_starts_after_its_inner_view_is_kept(
                 "a declaration beside the build must not make the outer view over the part \
                  the inner view's build has reached; it says {beside:?}"
             );
-            for _ in 0..20_000 {
+            polled(20_000, || async {
                 let inner = is_kept(&keeping(l, "by_s").await?);
                 let outer = is_kept(&keeping(l, "above").await?);
                 seen.lock().expect("the answers").push((inner, outer));
-                if inner && outer {
-                    break;
-                }
-                pause(Duration::from_millis(1)).await;
-            }
+                Ok(inner && outer)
+            })
+            .await?;
             Ok::<_, Failure>(())
         }
     };
@@ -808,13 +758,7 @@ async fn a_type_declared_again_beside_a_kept_build_is_whole_once_it_is(
             Ok::<_, Failure>(())
         }
     };
-    let setter = {
-        let l = &l;
-        async move {
-            l.set(KEPT, json!(true)).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, KEPT, json!(true));
     let out = join_all(vec![Box::pin(setter), Box::pin(declarer), Box::pin(reader)]).await;
     out[0].as_ref().doing("the setting")?;
     out[1].as_ref().doing("the declaration")?;
@@ -859,13 +803,7 @@ async fn a_copy_taken_beside_a_kept_build_imports_kept(store: Store, given: Give
     let s = store.as_ref();
     // The setting's door appends its record, then builds; the copy is
     // taken while the build runs, so the log holds the setting alone.
-    let setter = {
-        let l = &l;
-        async move {
-            l.set(KEPT, json!(true)).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, KEPT, json!(true));
     let exporter = {
         let l = &l;
         let dir = dir.clone();
