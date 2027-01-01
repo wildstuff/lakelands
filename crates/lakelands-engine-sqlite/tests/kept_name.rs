@@ -422,9 +422,8 @@ fn an_order_entry_is_kept_apart_from_the_records() {
 /// entries the extreme reads its next holder from are there.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_fold_keeps_an_extremes_order_apart_from_the_records() {
-    use lakelands_api::ontology::StorageKind;
-    use lakelands_api::seam::{Seams, VIEW_KEPT_SETTING};
-    use lakelands_conformance::fixture::{Lake, field, type_decl, view_of};
+    use lakelands_api::seam::Seams;
+    use lakelands_conformance::fixture::kept_extremes;
     use std::sync::Arc;
 
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -437,39 +436,7 @@ async fn the_fold_keeps_an_extremes_order_apart_from_the_records() {
     let store = lakelands_store::open(Location::sqlite("kept", &dir), seams, OpenMode::Create)
         .await
         .unwrap();
-    let l = Lake::of(store.as_ref());
-    l.declare(type_decl(
-        "line",
-        vec![
-            field("g", StorageKind::Text),
-            field("n", StorageKind::Number),
-        ],
-    ))
-    .await
-    .unwrap();
-    let fields = vec![
-        field("g", StorageKind::Text),
-        field("low", StorageKind::Number),
-        field("high", StorageKind::Number),
-    ];
-    l.declare(view_of(
-        "ends",
-        "line",
-        &["g"],
-        fields,
-        &[("low", "min(n)"), ("high", "max(n)")],
-    ))
-    .await
-    .unwrap();
-    l.set(&format!("{VIEW_KEPT_SETTING}ends"), json!(true))
-        .await
-        .unwrap();
-    for (key, fields) in [
-        ("a", json!({"g": "x", "n": 9})),
-        ("b", json!({"g": "x", "n": 5})),
-    ] {
-        l.upsert("line", key, fields).await.unwrap();
-    }
+    kept_extremes(store.as_ref()).await;
     drop(store);
     let db = Connection::open(dir.join("projection.db")).unwrap();
     let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();

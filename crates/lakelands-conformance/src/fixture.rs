@@ -1886,6 +1886,37 @@ impl Recompute {
     }
 }
 
+/// A view `ends` over `line`, kept, whose extremes `low` and `high` give
+/// the fold an order of its own to keep, and two lines of one group.
+pub async fn kept_extremes(store: &dyn LakeStore) {
+    let l = Lake::of(store);
+    let (g, n) = (
+        field("g", StorageKind::Text),
+        field("n", StorageKind::Number),
+    );
+    l.declare(type_decl("line", vec![g, n])).await.unwrap();
+    let fields = vec![
+        field("g", StorageKind::Text),
+        field("low", StorageKind::Number),
+        field("high", StorageKind::Number),
+    ];
+    l.declare(view_of(
+        "ends",
+        "line",
+        &["g"],
+        fields,
+        &[("low", "min(n)"), ("high", "max(n)")],
+    ))
+    .await
+    .unwrap();
+    let kept = format!("{}ends", lakelands_api::seam::VIEW_KEPT_SETTING);
+    l.set(&kept, serde_json::json!(true)).await.unwrap();
+    for (key, n) in [("a", 9), ("b", 5)] {
+        let fields = serde_json::json!({"g": "x", "n": n});
+        l.upsert("line", key, fields).await.unwrap();
+    }
+}
+
 /// Asks `look` until it answers `Some`, every 50 ms for half a minute at
 /// most, and answers that, or `None` once the time is up. A declaration
 /// answers once it is in force, and its sweep is the lake's own task
