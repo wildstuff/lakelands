@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use futures_core::Stream;
+use lakelands_api::engine::{Choose, ProjectionStore};
 use lakelands_api::error::{Case, Printed, Said};
 use lakelands_api::ontology::{
     Authority, Cardinality, Derived, EmbedDecl, FieldDecl, MatchPair, Measure, RelationDecl,
@@ -1915,6 +1916,135 @@ pub async fn kept_extremes(store: &dyn LakeStore) {
         let fields = serde_json::json!({"g": "x", "n": n});
         l.upsert("line", key, fields).await.unwrap();
     }
+}
+
+/// `book`: a series, an order value and a title, as the series index's
+/// tests declare it.
+pub fn series_book() -> Declaration {
+    serde_json::from_value(serde_json::json!({
+        "declare": "type", "name": "book",
+        "fields": [
+            {"name": "series", "type": {"kind": "text"}},
+            {"name": "at", "type": {"kind": "number"}},
+            {"name": "title", "type": {"kind": "text"}}
+        ]
+    }))
+    .unwrap()
+}
+
+/// [`series_book`] with a field more.
+pub fn series_book_reshaped() -> Declaration {
+    let mut shape = serde_json::to_value(series_book()).unwrap();
+    let fields = shape["fields"].as_array_mut().unwrap();
+    fields.push(serde_json::json!({"name": "pages", "type": {"kind": "number"}}));
+    serde_json::from_value(shape).unwrap()
+}
+
+/// The derived field the pair (`series`, `at`) keeps its rows under.
+pub fn series_field() -> FieldName {
+    FieldName::from(lakelands_api::seam::series_field("at", "series"))
+}
+
+/// The state of a setting `key` of `sys.setting` holding `value`, at `at`.
+pub fn setting_record(key: &str, value: Value, at: u64) -> StoredRecord {
+    let fields = serde_json::json!({"key": key, "value": value});
+    StoredRecord {
+        version: Version(at),
+        ..stored_record(
+            lakelands_api::seam::SETTING_TYPE,
+            key,
+            serde_json::from_value(fields).unwrap(),
+            at,
+        )
+    }
+}
+
+/// Four books: two in one series and one in another, and one of the first
+/// series with no order value.
+fn series_books() -> Vec<StoredRecord> {
+    [
+        (
+            "k1",
+            serde_json::json!({"series": "red", "at": 2, "title": "a"}),
+        ),
+        (
+            "k2",
+            serde_json::json!({"series": "red", "at": 1, "title": "b"}),
+        ),
+        (
+            "k3",
+            serde_json::json!({"series": "blue", "at": 3, "title": "c"}),
+        ),
+        ("k4", serde_json::json!({"series": "red", "title": "d"})),
+    ]
+    .into_iter()
+    .map(|(key, fields)| stored_record("book", key, serde_json::from_value(fields).unwrap(), 1))
+    .collect()
+}
+
+fn series_index_setting() -> StoredRecord {
+    let pairs = serde_json::json!([["series", "at"]]);
+    setting_record("series_index.book", pairs, 1)
+}
+
+/// Folds [`series_book`], four books and then the setting of the pair,
+/// which fills it whole, through position 1.
+pub fn fold_series_setting_last(p: &dyn ProjectionStore) {
+    p.begin().unwrap();
+    p.put_declaration(&series_book(), 1, None, Position(0))
+        .unwrap();
+    for r in series_books() {
+        p.put_record(&r).unwrap();
+    }
+    p.put_record(&series_index_setting()).unwrap();
+    p.commit(Position(1)).unwrap();
+}
+
+/// Folds the setting of the pair at position 1, then [`series_book`] and
+/// its four books at position 2.
+pub fn fold_series_setting_first(p: &dyn ProjectionStore) {
+    p.begin().unwrap();
+    p.put_record(&series_index_setting()).unwrap();
+    p.commit(Position(1)).unwrap();
+    p.begin().unwrap();
+    p.put_declaration(&series_book(), 1, None, Position(2))
+        .unwrap();
+    for r in series_books() {
+        p.put_record(&r).unwrap();
+    }
+    p.commit(Position(2)).unwrap();
+}
+
+/// Asks `step` of `book` after the key each chunk ended at, until one
+/// answers none.
+fn series_chunks(p: &dyn ProjectionStore, step: impl Fn(Option<RecordKey>) -> Choose) {
+    let ty = TypeName::from("book");
+    let mut after = None;
+    while let Some(last) = p.choose_order(&ty, &step(after)).unwrap() {
+        after = Some(last);
+    }
+}
+
+/// Takes the pair back beside the writer, two rows a chunk.
+pub fn drop_series_pair(p: &dyn ProjectionStore) {
+    series_chunks(p, |after| Choose::DropChunk {
+        field: series_field(),
+        after,
+        limit: 2,
+    });
+}
+
+/// Builds the pair beside the writer: `Start`, three records a `Fill`, and
+/// `Keep`.
+pub fn build_series_pair(p: &dyn ProjectionStore) {
+    let ty = TypeName::from("book");
+    p.choose_order(&ty, &Choose::Start(series_field())).unwrap();
+    series_chunks(p, |after| Choose::Fill {
+        field: series_field(),
+        after,
+        limit: 3,
+    });
+    p.choose_order(&ty, &Choose::Keep(series_field())).unwrap();
 }
 
 /// Asks `look` until it answers `Some`, every 50 ms for half a minute at
