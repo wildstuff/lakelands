@@ -2700,7 +2700,10 @@ null, reads no row of the type, and the write goes through.
 ### What the series pair adds to a write
 
 `series_index.<type>` (`[["symbol", "at"]]`; `docs/decisions/097-a-read-in-a-window-walks-its-window.md`)
-keeps an order index within each symbol. On SQLite it was measured at a median 8.9 µs a
+keeps an order index within each symbol. The lake keeps
+the pair on its own for a trigger that reads `preceding`, `highest` or `lowest` (097 §The
+pairs a trigger keeps); the setting is for any other read, and a list in it stands instead
+of the triggers' pairs. On SQLite it was measured at a median 8.9 µs a
 write at 100 000 records (16.2 → 28.2 µs; `docs/settings.md`). On PostgreSQL the same
 tick cell (1 000 000 records, no roll-up, no trigger, `tick_bench --series-index`), two
 runs each, in turn, at a load of 3 to 12:

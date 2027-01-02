@@ -46,7 +46,7 @@ use lakelands_api::engine::{
 };
 use lakelands_api::error::{Case, Detail, Error, Flaw, Part, Place as At, Refusal, Result, Said};
 use lakelands_api::event::SegmentDigest;
-use lakelands_api::expr::{CmpOp, Condition, Expr, Literal};
+use lakelands_api::expr::{CmpOp, Condition, Expr, Literal, extreme};
 use lakelands_api::id::{FieldName, LakeId, Position, RecordKey, RelationName, TypeName};
 use lakelands_api::ontology::{ComputedAt, FieldDecl, StorageKind, TypeDecl};
 use lakelands_api::query::{Edge, MATCH_SPANS, Matched, SearchMode, Span};
@@ -530,7 +530,7 @@ pub fn looked_up<'a>(
     let constraints = t.constraints.iter().map(|c| c.holds.clone());
     let typed = (constraints.chain(series)).filter_map(|c| c.typed().ok());
     out.extend(typed.flat_map(|e| e.series().into_keys()).flat_map(|s| {
-        match lakelands_api::expr::extreme(&s) {
+        match extreme(&s) {
             // the field it orders by is no matched field
             Some((_, rest)) => rest.iter().skip(1).cloned().collect::<Vec<_>>(),
             None => s.into_iter().skip(1).collect(),
@@ -804,31 +804,68 @@ pub fn series_mark(ty: &TypeName) -> String {
     format!("series.{ty}")
 }
 
-/// The pairs a `series_index.<type>` setting of this value asks for, by
-/// `decl`, the type's declaration: those whose series field is text,
-/// reference, number or decimal and whose order field is sortable, neither
-/// computed at the read, once each and in the setting's order. A value of
-/// another shape names none: the setting is checked when it is written,
-/// and a log that came another way holds no other pair.
-pub fn series_pairs(decl: &TypeDecl, setting: Option<&Value>) -> Vec<SeriesPair> {
+/// The (series, order) pairs the guard of `d`, a trigger on `ty`, reads: each
+/// read keys on its order field, then its matched fields.
+fn guarded(ty: &TypeName, d: &Declaration) -> Vec<(FieldName, FieldName)> {
+    let read = match d {
+        Declaration::Trigger(t) if t.on == *ty => t.when.as_ref().and_then(|c| c.typed().ok()),
+        _ => None,
+    };
+    (read.map(|e| e.series()).unwrap_or_default().keys())
+        .filter_map(|key| match extreme(key).map_or(&key[..], |(_, r)| r) {
+            [order, series, ..] => Some((series.clone(), order.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The types of `decls` that `moved` names (`None`, every one) whose series
+/// pairs a commit marks again: those with a `state`, or asking for a pair.
+pub fn series_moved<'a>(
+    decls: impl Iterator<Item = &'a Declaration> + Clone,
+    moved: Option<&BTreeSet<TypeName>>,
+    mut state: impl FnMut(&TypeName) -> Result<SeriesState>,
+) -> Result<Vec<&'a TypeName>> {
+    let read = DeclaredFor::of(decls.clone());
+    let mut out = Vec::new();
+    for d in decls {
+        let Declaration::Type(t) = d else { continue };
+        if moved.is_none_or(|m| m.contains(&t.name))
+            && (state(&t.name)? != SeriesState::default()
+                || !series_pairs(t, read.read(&t.name), None).is_empty())
+        {
+            out.push(&t.name);
+        }
+    }
+    Ok(out)
+}
+
+/// The pairs the lake keeps for `decl`'s type: what the guards of the triggers
+/// among `decls` read, or instead the list `setting` (its `series_index.<type>`
+/// in force) names. A series field is text, reference, number or decimal, an
+/// order field sortable, neither computed at the read; each pair answered once.
+pub fn series_pairs<'a>(
+    decl: &TypeDecl,
+    decls: impl IntoIterator<Item = &'a Declaration>,
+    setting: Option<&Value>,
+) -> Vec<SeriesPair> {
     let declared = |f: &FieldName, keeps: fn(&StorageKind) -> bool| {
         (decl.fields.iter())
             .any(|d| d.name == *f && keeps(&d.ty.kind) && d.computed_at != Some(ComputedAt::Read))
     };
     let mut out: Vec<SeriesPair> = Vec::new();
-    let pairs = setting
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .map(|p| p.as_array());
-    for pair in pairs.flatten() {
-        if pair.len() != 2 {
-            continue;
-        }
-        let (Some(series), Some(order)) = (pair[0].as_str(), pair[1].as_str()) else {
-            continue;
-        };
-        let (series, order) = (FieldName::from(series), FieldName::from(order));
+    let named: Vec<(FieldName, FieldName)> = match setting {
+        None => (decls.into_iter().filter(|_| decl.view.is_none()))
+            .flat_map(|d| guarded(&decl.name, d))
+            .collect(),
+        Some(v) => (v.as_array().into_iter().flatten())
+            .filter_map(|p| match p.as_array()?.as_slice() {
+                [s, o] => Some((s.as_str()?.into(), o.as_str()?.into())),
+                _ => None,
+            })
+            .collect(),
+    };
+    for (series, order) in named {
         let held = out.iter().any(|p| p.series == series && p.order == order);
         if !held
             && declared(&series, lakelands_api::seam::series_kind)

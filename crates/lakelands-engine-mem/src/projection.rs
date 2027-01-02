@@ -414,6 +414,7 @@ impl Projection {
         // series pair goes back to `Start`, since the declaration may have
         // dropped or changed a field its rows were filled under.
         let mut redeclared = BTreeSet::new();
+        let mut declared = false;
         for put in puts {
             match &put {
                 Put::DroppedRecord(ty, key) => drop(records.insert((ty.clone(), key.clone()))),
@@ -449,6 +450,7 @@ impl Projection {
                     }
                 }
                 Put::Declaration(d) => {
+                    declared = true;
                     // A type declared again in the shape its records are
                     // indexed under leaves them alone.
                     let t = match &d.declaration {
@@ -492,7 +494,10 @@ impl Projection {
                 state.building.append(&mut state.kept);
                 self.set_series(&ty, &state);
             }
-            self.mark_series(&ty);
+            // The triggers' pairs are marked once a commit, below.
+            if self.series_setting_at(&ty).is_some() {
+                self.mark_series(&ty);
+            }
         }
         // A series setting written into the log fills its type's pairs
         // whole, at its event; one put beside the writer marks them
@@ -502,6 +507,13 @@ impl Projection {
         }
         for ty in live_series {
             self.mark_series(&ty);
+        }
+        if declared {
+            let state = |ty: &TypeName| Ok(self.series_state(ty));
+            let moved = engines::series_moved(self.declared(), None, state)?;
+            for ty in moved.into_iter().cloned().collect::<Vec<_>>() {
+                self.mark_series(&ty);
+            }
         }
         // The order index follows the head: every record whose latest
         // state the transaction put, every record of a type it declared
@@ -660,15 +672,22 @@ impl Projection {
             .map(|h| h.record(&self.bases))
     }
 
-    /// The pairs `ty`'s series setting at the head asks for, under its
-    /// declaration at the head.
+    /// The declarations in force at the head.
+    fn declared(&self) -> impl Iterator<Item = &Declaration> + Clone {
+        (self.declarations.values())
+            .filter_map(|h| h.latest())
+            .map(|d| &d.declaration)
+    }
+
+    /// [`engines::series_pairs`] of `ty` at the head.
     fn series_pairs(&self, ty: &TypeName) -> Vec<SeriesPair> {
         let declared = engines::kept_view(ty).unwrap_or_else(|| ty.clone());
         let Some(decl) = self.type_at(&declared, Some(Position(u64::MAX))) else {
             return Vec::new();
         };
         let setting = self.series_setting_at(ty);
-        engines::series_pairs(decl, setting.as_ref().and_then(engines::setting_value))
+        let setting = setting.as_ref().and_then(engines::setting_value);
+        engines::series_pairs(decl, self.declared(), setting)
     }
 
     /// Fill `ty`'s series pairs whole from its head records, and write them
@@ -689,9 +708,8 @@ impl Projection {
         self.walk_type(ty);
     }
 
-    /// Mark the pairs `ty`'s series setting asks for as building, and
-    /// leave those it no longer names out; a pair still named and already
-    /// kept stays kept.
+    /// Mark the pairs asked for `ty` as building, and leave the rest out; a
+    /// pair still asked for and already kept stays kept.
     fn mark_series(&mut self, ty: &TypeName) {
         let named = self.series_pairs(ty);
         let mut state = self.series_state(ty);
@@ -1048,11 +1066,7 @@ impl Projection {
     /// its `lookup_index.<type>` setting's value (`None`, a view's every
     /// string field, and a name no type declares).
     fn looked_fields(&self, ty: &TypeName) -> Option<BTreeSet<FieldName>> {
-        let index = lakelands_core::engines::DeclaredFor::of(
-            (self.declarations.values())
-                .filter_map(|h| h.latest())
-                .map(|d| &d.declaration),
-        );
+        let index = engines::DeclaredFor::of(self.declared());
         self.looked_fields_in(&index, ty)
     }
 

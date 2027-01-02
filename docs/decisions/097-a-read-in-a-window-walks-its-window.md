@@ -259,6 +259,30 @@ SQLite in the scratch (keys about 18 bytes), and on a write what one order
 field costs, 1–5 % on SQLite and 11 % on PostgreSQL. That write cost is
 reckoned from 041 and is measured in the build, on both engines.
 
+### The pairs a trigger keeps
+
+A trigger whose `when` reads `preceding` reads one series on every write of
+its type, and without the pair that read sorts the whole series each time
+(lakelands#2418). So the lake keeps the pair that guard reads, with no step
+by the host. The same goes for `highest` and `lowest`. A read of the records
+in force and a constraint keep none.
+
+- **Derived, never written.** The pairs of a type follow from its triggers in
+  force and its `series_index.<type>` setting. The lake appends no setting of
+  its own. With the setting absent or retired the triggers' pairs stand; with
+  a list, that list alone; with an empty list, none.
+- **It goes with its last trigger** unless the host's list names it.
+- **Built beside the writer.** A declaration marks the pair `building` and the
+  store sends the build once it has answered. A lake that already held the
+  trigger, or one rebuilt from its log, gets it from the look for owed builds
+  at open and after a declaration. Until `Keep`, a read takes the road it took
+  without the pair.
+- **`describe`** says `by_lake` for a pair that stands for a trigger and not
+  for the setting.
+
+The cost is the one under §The series index, paid now by a type that declares
+such a trigger, not only by one that asks with a setting.
+
 ### How a lake with records gets it
 
 Writing the setting starts the build, in the steps a lake's own order index

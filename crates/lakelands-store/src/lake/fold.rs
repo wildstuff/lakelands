@@ -1872,6 +1872,7 @@ impl Turn<'_> {
             return Err(no_lease());
         }
         self.rebuild_held(&mut w)?;
+        self.declared.store(true, Ordering::Release);
         self.finish_forgetting(&mut w)?;
         Ok(w.tip.as_ref().map_or(Position::GENESIS, |t| t.0))
     }

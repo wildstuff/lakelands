@@ -1079,7 +1079,7 @@ fn drop_chosen(
 /// puts the setting's head state, and a writer's open when the mark is
 /// behind.
 pub(crate) fn rebuild_sorted(conn: &Connection, ty: &TypeName, through: Position) -> Result<()> {
-    // A series pair's rows are the host's: a `sort_index` rebuild leaves
+    // A series pair's rows are not chosen: a `sort_index` rebuild leaves
     // them, and `sorted_fields` never names one (097 §How a lake with
     // records gets it).
     let q = "DELETE FROM sort_index WHERE ty = ?1 AND instr(field, char(31)) = 0";
@@ -1744,13 +1744,13 @@ pub(crate) fn put_record(
             }
             kept.clear();
         }
-        // A `series_index.<type>` setting is the host's, kept in its own
+        // A `series_index.<type>` setting is kept in its own
         // row: beside the writer it marks each pair as building, and a fold
         // from the log fills the pairs whole and writes them kept.
         if let Some(ty) = engines::series_index_type(r) {
             match whole {
                 true => rebuild_series(conn, &ty)?,
-                false => mark_series(conn, &ty)?,
+                false => mark_series(conn, &ty, true)?,
             }
             kept.clear();
         }
@@ -1784,7 +1784,7 @@ fn start_sorted(conn: &Connection, ty: &TypeName) -> Result<()> {
         .map(|d| engines::sorted_fields(ty, d, setting.as_ref().and_then(engines::setting_value)))
         .unwrap_or_default();
     let mut chosen = chosen_of(conn, ty)?;
-    // A series pair's derived field is the host's setting's, not a field
+    // A series pair's derived field is the pair's own, not a field
     // of the order index the lake chose: it is never marked dropping here.
     let rows: Vec<FieldName> = column(
         conn,
@@ -1804,20 +1804,24 @@ fn start_sorted(conn: &Connection, ty: &TypeName) -> Result<()> {
     Ok(())
 }
 
-/// Mark the pairs `ty`'s `series_index` setting asks for as building, and
-/// leave the pairs it no longer names out: a read keeps the old road until
+/// Mark the pairs [`engines::series_pairs`] asks for `ty` as building, and
+/// leave the pairs no longer asked for out: a read keeps the old road until
 /// each pair's `Keep`, and the fold keeps a building pair's rows from its
-/// `Start`. A pair still named and already kept stays kept.
-fn mark_series(conn: &Connection, ty: &TypeName) -> Result<()> {
-    let decl = type_at(conn, ty, None)?;
+/// `Start`. A pair still asked for and already kept stays kept. Without
+/// `triggers`, theirs are left to [`relook`], once a commit.
+fn mark_series(conn: &Connection, ty: &TypeName, triggers: bool) -> Result<()> {
     let setting = head_record(
         conn,
         &TypeName::from(SETTING_TYPE),
         &RecordKey::from(engines::series_index_key(ty)),
     )?;
-    let named = decl
-        .as_ref()
-        .map(|d| engines::series_pairs(d, setting.as_ref().and_then(engines::setting_value)))
+    let setting = setting.as_ref().and_then(engines::setting_value);
+    if setting.is_none() && !triggers {
+        return Ok(());
+    }
+    let decls = head_declarations(conn)?;
+    let named = (type_at(conn, ty, None)?.as_ref())
+        .map(|d| engines::series_pairs(d, &decls, setting))
         .unwrap_or_default();
     let mut state = series_state(conn, ty)?;
     for field in engines::mark_pairs(&mut state, named) {
@@ -1827,9 +1831,8 @@ fn mark_series(conn: &Connection, ty: &TypeName) -> Result<()> {
 }
 
 /// Fill `ty`'s series pairs whole from its head records, under its setting
-/// and declaration at the head, and write them kept: a fold from the log
-/// makes a pair whole at its event rather than marking it for a build. A
-/// setting taken back leaves no pair and drops their rows.
+/// and declarations at the head, and write them kept: a fold from the log
+/// makes a pair whole at its event rather than marking it for a build.
 fn rebuild_series(conn: &Connection, ty: &TypeName) -> Result<()> {
     // A fold from the log makes the pairs whole, so a build may go on from
     // its cursor; the count goes on rather than back, so a build never
@@ -1844,9 +1847,10 @@ fn rebuild_series(conn: &Connection, ty: &TypeName) -> Result<()> {
         &TypeName::from(SETTING_TYPE),
         &RecordKey::from(engines::series_index_key(ty)),
     )?;
-    let pairs = decl
-        .as_ref()
-        .map(|d| engines::series_pairs(d, setting.as_ref().and_then(engines::setting_value)))
+    let setting = setting.as_ref().and_then(engines::setting_value);
+    let decls = head_declarations(conn)?;
+    let pairs = (decl.as_ref())
+        .map(|d| engines::series_pairs(d, &decls, setting))
         .unwrap_or_default();
     let state = SeriesState {
         kept: pairs,
@@ -2391,6 +2395,9 @@ pub(crate) fn relook(
             run(conn, statement, params![ty, f])?;
         }
     }
+    for ty in engines::series_moved(heads.values(), moved, |ty| series_state(conn, ty))? {
+        mark_series(conn, ty, true)?;
+    }
     Ok(())
 }
 
@@ -2468,7 +2475,7 @@ pub(crate) fn put_declaration(
     // The pairs the setting at the head names are building under it, so a
     // setting put before the declaration that first declares its fields
     // starts its pairs here, as one put over a built pair restarts them.
-    mark_series(conn, &t.name)?;
+    mark_series(conn, &t.name, false)?;
     Ok(Some(t.name.clone()))
 }
 

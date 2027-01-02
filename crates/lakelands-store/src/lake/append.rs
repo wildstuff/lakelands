@@ -280,6 +280,11 @@ impl Lake {
         // Published only once the fold has committed: a position `head()`
         // answers is one a read can be answered at, on every engine.
         self.publish(w);
+        // Only a guard asks for a pair, so a lake with none is not looked at.
+        let guards = w.ontology.triggers.values().any(|t| t.decl.when.is_some());
+        if guards && events.iter().any(|e| declares(&e)) {
+            self.declared.store(true, Ordering::Release);
+        }
         Ok(events)
     }
 }

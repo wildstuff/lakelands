@@ -8,6 +8,7 @@ mod common;
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::id::Position;
 use lakelands_api::record::Value;
+use lakelands_conformance::checks::series_guard::upgraded_lake;
 use lakelands_conformance::fixture::{
     build_series_pair, drop_series_pair, fold_series_setting_first, fold_series_setting_last,
     series_book, series_book_reshaped, series_field, setting_record,
@@ -169,5 +170,28 @@ fn a_setting_put_before_the_declaration_starts_its_pair() {
         json!([{"series": "series", "order": "at"}]),
         "the pair waits on its build"
     );
+    common::drop_schema(&url, &schema);
+}
+
+#[tokio::test]
+async fn an_upgraded_lake_builds_a_triggers_pair_beside_the_writer() {
+    let Some(url) = common::url_or_skip("the pg upgraded series test") else {
+        return;
+    };
+    let schema = common::fresh_schema();
+    let mut location = common::location(&url, "upgraded", &schema);
+    location.limits.order_chunk = 1;
+    let open = async |mode| {
+        let opened = lakelands_store::open(location.clone(), common::seams(), mode);
+        opened.await.unwrap()
+    };
+    upgraded_lake(open, || {
+        let rows = "sort_index WHERE ty = 'tick' AND position(chr(31) in field) > 0";
+        exec(&url, format!("DELETE FROM \"{schema}\".{rows}"));
+        let mark = format!("DELETE FROM \"{schema}\".meta WHERE k = 'series.tick' RETURNING k");
+        assert_eq!(exec(&url, mark).len(), 1, "the pair's mark");
+    })
+    .await
+    .unwrap();
     common::drop_schema(&url, &schema);
 }

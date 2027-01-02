@@ -1506,12 +1506,15 @@ interface types {
         millis: u64,
     }
 
-    /// One series pair a type's `series_index.<type>` setting asks for,
-    /// and whether its rows are whole.
+    /// One series pair the lake keeps or is filling for a type, and
+    /// whether its rows are whole.
     record series-told {
         series: field-name,
         order: field-name,
         state: series-told-state,
+        /// Whether the lake keeps the pair for a trigger, no setting
+        /// naming it.
+        by-lake: bool,
     }
 
     /// Whether a series pair's rows are whole.
@@ -1599,8 +1602,8 @@ interface types {
         verbs: list<verb-name>,
         lineage: type-lineage,
         lifecycle: type-lifecycle,
-        /// The series pairs the type's `series_index.<type>` setting asks
-        /// for, kept pairs first: told to a holder of `schema` who reads
+        /// The series pairs the type's `series_index.<type>` setting, or
+        /// without one its triggers, ask for, kept pairs first: told to a holder of `schema` who reads
         /// both fields, and only at the head.
         series: list<series-told>,
         /// The host's own marks, to a principal who may see them.

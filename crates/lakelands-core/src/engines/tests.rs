@@ -1078,14 +1078,14 @@ fn a_series_setting_names_each_pair_the_declaration_keeps_holds_once() {
         "series"
     ]);
     assert_eq!(
-        series_pairs(&decl, Some(&setting)),
+        series_pairs(&decl, [], Some(&setting)),
         vec![SeriesPair {
             series: FieldName::from("series"),
             order: FieldName::from("at"),
         }]
     );
-    assert!(series_pairs(&decl, None).is_empty());
-    assert!(series_pairs(&decl, Some(&json!("no pairs"))).is_empty());
+    assert!(series_pairs(&decl, [], None).is_empty());
+    assert!(series_pairs(&decl, [], Some(&json!("no pairs"))).is_empty());
 }
 
 #[test]

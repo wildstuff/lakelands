@@ -640,9 +640,9 @@ pub struct SeriesPair {
     pub order: FieldName,
 }
 
-/// The pairs a type's `series_index.<type>` setting asks for, and whether
+/// The series pairs of a type, its setting's or its triggers', and whether
 /// each pair's rows are whole, kept in the projection and never in the
-/// log. A pair is the host's, so it is kept here and not in [`Chosen`].
+/// log. A pair is a setting's or a trigger's, so not in [`Chosen`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeriesState {
     /// The pairs reads may use the index for.
@@ -1002,7 +1002,7 @@ pub trait ProjectionView {
         Ok(Chosen::default())
     }
 
-    /// The series pairs `ty`'s `series_index.<type>` setting asks for, and
+    /// `ty`'s series pairs, its setting's or else its triggers', and
     /// whether each pair's rows are whole, at the head: none from an engine
     /// that keeps no such index
     /// (`docs/decisions/097-a-read-in-a-window-walks-its-window.md` §The
