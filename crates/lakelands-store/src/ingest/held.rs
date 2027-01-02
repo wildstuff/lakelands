@@ -99,6 +99,7 @@ fn fits(opening: Option<&Staged>, source: &SourceId, o: &IngestOpts) -> Result<(
         conflicts_refuse_whole,
         window: _,
         defer_computed_fields,
+        defer_embeddings,
     } = o;
     let IngestOpts {
         delivery: opened_delivery,
@@ -111,6 +112,7 @@ fn fits(opening: Option<&Staged>, source: &SourceId, o: &IngestOpts) -> Result<(
         conflicts_refuse_whole: opened_refuse,
         window: _,
         defer_computed_fields: opened_defer,
+        defer_embeddings: opened_vectors,
     } = w;
     let differs = [
         ("commit_window", commit_window.is_some()),
@@ -132,6 +134,7 @@ fn fits(opening: Option<&Staged>, source: &SourceId, o: &IngestOpts) -> Result<(
             "defer_computed_fields",
             opened_defer != defer_computed_fields,
         ),
+        ("defer_embeddings", opened_vectors != defer_embeddings),
     ];
     match differs.into_iter().find(|(_, d)| *d) {
         Some((option, _)) => Err(mismatch(option)),

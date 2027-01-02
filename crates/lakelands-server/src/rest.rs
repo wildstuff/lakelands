@@ -1409,8 +1409,9 @@ async fn ingest(
             id: w.window,
             end: w.window_end,
         }),
-        // In-process only: the network doors do not carry it (022, 135).
+        // In-process only: the network doors carry neither (022, 135).
         defer_computed_fields: false,
+        defer_embeddings: false,
     };
     if let Some(ct) = header(req.headers(), CONTENT_TYPE.as_str())
         && ![

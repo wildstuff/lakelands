@@ -1673,6 +1673,12 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   discards values; a host that asks "is anything lost?" sums the counts
   (`MigrationReport::discards()` in Rust). See
   `docs/decisions/027-shape-changes-are-declared-or-migrated.md`.
+- **A migration and the value types it needs are preflighted together.**
+  `Catalog::migrate_with(who, value_types, migration)` (REST
+  `schema/migrate` with `value_types` beside `to`) answers as if they had
+  been declared, and appends nothing. To apply, declare them, ask
+  `migrate` again and apply under that id. A host that implements
+  `Catalog` itself adds the method.
 - **A migration may rename a relation, and the relation keeps its
   edges.** `relation_renames` pairs an old name with a new one; links
   carried by link records move to the link type of the new name, and a
@@ -2040,6 +2046,20 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   closed, a batch failed) is made by later writes as above, or at the
   next open for embeddings. Off by default; REST, MCP and the client do
   not carry it. Wait on `vector_coverage` to know the vectors are made.
+- **A write may defer its embeddings alone (`defer_embeddings`).**
+  `WriteOpts` and `IngestOpts` take it. The write waits for the function
+  calls it made due and answers with those fields filled, before its
+  embeddings are made; they stay owed and are made as above, across a
+  restart too. A function whose inputs name an embedding, directly or
+  through other computed fields, is due once that embedding is recorded,
+  so its field is absent at the answer as well. Pick this when the
+  caller reads derived fields from the answer and can search by meaning a
+  little later: an embedding model is usually the slow call. Pick
+  `defer_computed_fields` when the caller needs nothing computed; with
+  both set it alone applies. The write still waits for a batch already
+  sent to the embedding backend, and a write that hands an external verb
+  out waits as without either. Off by default; REST, MCP and the client
+  do not carry it.
 - **A text the embedding backend refuses fails alone (lakelands#658).**
   The store sends the texts due for one model in batches of up to 64.
   A backend that answers `Invalid` refuses the request for what it

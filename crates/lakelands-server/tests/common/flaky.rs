@@ -15,7 +15,7 @@ use lakelands_api::error::{Error, Result};
 use lakelands_api::id::{
     LakeId, Position, ProposalId, RecordKey, RelationName, SourceId, TypeName, VerbName,
 };
-use lakelands_api::ontology::FieldDecl;
+use lakelands_api::ontology::{FieldDecl, ValueTypeDecl};
 use lakelands_api::principal::{Principal, WriteContext};
 use lakelands_api::quarantine::{QuarantineClose, QuarantineFilter, QuarantineId, Quarantined};
 use lakelands_api::query::{Hits, Pattern, QueryResult, Search};
@@ -474,6 +474,15 @@ impl Catalog for Doors {
     ) -> Result<Reply<MigrationReport>> {
         self.inner.migrate(who, migration).await
     }
+    async fn migrate_with(
+        &self,
+        who: &Principal,
+        value_types: Vec<ValueTypeDecl>,
+        migration: Migration,
+    ) -> Result<Reply<MigrationReport>> {
+        self.inner.migrate_with(who, value_types, migration).await
+    }
+
     async fn migrate_apply(
         &self,
         who: &Principal,

@@ -2978,6 +2978,10 @@
   },
   {
    "argument": "s",
+   "code": "value_types_beside"
+  },
+  {
+   "argument": "s",
    "code": "no_argument",
    "tool": "s"
   },

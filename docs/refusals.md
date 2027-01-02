@@ -1001,6 +1001,7 @@ What a refusal is about.
 | `mode_needs_member` | `mode` (String), `member` (String) | the `{mode}` mode needs the member `{member}`, and it is missing | A member the arguments' mode needs and they do not give. |
 | `migration_both` | — | a migration names a type (`to`) or a value type (`value_type`), not both | A migration naming both a type and a value type. |
 | `migration_neither` | — | a migration names a type (`to`) or a value type (`value_type`) | A migration naming neither a type nor a value type. |
+| `value_types_beside` | `argument` (String) | `value_types` go with the preflight of a type's migration, not with `{argument}` | Value types beside a migration that is not a preflight of a type's. |
 | `no_argument` | `tool` (String), `argument` (String) | `{tool}` takes no argument `{argument}`; nothing was done | An argument a tool's input schema does not list. |
 | `no_body` | `route` (String) | `{route}` takes no body | A body sent to a route that takes none. |
 | `no_member` | `member` (String), `takes` (Names, optional) | there is no member `{member}`[; it takes {takes}] | A member the arguments do not take where it sits. |

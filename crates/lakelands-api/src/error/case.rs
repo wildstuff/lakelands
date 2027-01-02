@@ -2545,6 +2545,8 @@ catalog! {
         MigrationBoth => "a migration names a type (`to`) or a value type (`value_type`), not both",
         /// A migration naming neither a type nor a value type.
         MigrationNeither => "a migration names a type (`to`) or a value type (`value_type`)",
+        /// Value types beside a migration that is not a preflight of a type's.
+        ValueTypesBeside { argument: String } => "`value_types` go with the preflight of a type's migration, not with `{argument}`",
         /// An argument a tool's input schema does not list.
         NoArgument { tool: String, argument: String } => "`{tool}` takes no argument `{argument}`; nothing was done",
         /// A body sent to a route that takes none.

@@ -21,7 +21,7 @@ use lakelands_api::expr::Condition;
 use lakelands_api::id::{
     Cursor, LakeId, ProposalId, RecordKey, RelationName, SourceId, TypeName, VerbName,
 };
-use lakelands_api::ontology::FieldDecl;
+use lakelands_api::ontology::{FieldDecl, ValueTypeDecl};
 use lakelands_api::principal::Principal;
 use lakelands_api::quarantine::{
     HostRefused, QuarantineClose, QuarantineFilter, QuarantineId, Quarantined, Quarantining,
@@ -293,8 +293,9 @@ pub(crate) fn members<T: serde::Serialize>(v: &T, less: &[&str]) -> Value {
 /// `If-None-Match: *`; every other write names the version it expects.
 /// An idempotency key a header cannot carry (a line break, say) is
 /// refused before anything is sent: sent without it, a retry could apply
-/// twice. `defer_computed_fields` has no header and is not sent: the
-/// write waits for its computed fields, as the option allows.
+/// twice. `defer_computed_fields` and `defer_embeddings` have no header
+/// and are not sent: the write waits for its computed fields, as the
+/// options allow.
 /// `admit_breaches` is sent: dropped, a write that asked would be refused
 /// for a rule it asked to pass.
 fn write_headers(mut call: Call, opts: &WriteOpts, put: bool) -> Result<Call> {
@@ -637,6 +638,18 @@ impl Catalog for RemoteCatalog {
         migration: Migration,
     ) -> Result<Reply<MigrationReport>> {
         let call = Call::new(Method::POST, "schema/migrate".into()).json(&json!(migration));
+        self.go(who, call).await
+    }
+
+    async fn migrate_with(
+        &self,
+        who: &Principal,
+        value_types: Vec<ValueTypeDecl>,
+        migration: Migration,
+    ) -> Result<Reply<MigrationReport>> {
+        let mut body = json!(migration);
+        body["value_types"] = json!(value_types);
+        let call = Call::new(Method::POST, "schema/migrate".into()).json(&body);
         self.go(who, call).await
     }
 

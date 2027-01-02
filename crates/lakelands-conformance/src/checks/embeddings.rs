@@ -14,11 +14,12 @@ use std::task::Poll;
 
 use lakelands_api::VerbName;
 
+use super::backings::echoing;
 use super::migrate::migrated;
 use super::search::doc_search;
 use crate::backing::{
-    EMBED_MODEL, EXECUTOR, LONG, LONG_SAID, TWICE, UNREACHABLE, embedded, executed, plug_text,
-    release, unplug_text,
+    EMBED_MODEL, EXECUTOR, KIND, LONG, LONG_SAID, TWICE, UNREACHABLE, embedded, executed,
+    plug_text, release, unplug_text,
 };
 use crate::fixture::{
     computed_by, derived, doors, get_at, owner, read, recorded_outputs, source_record, sourced,
@@ -2509,6 +2510,210 @@ async fn vector_coverage_over_a_filter_tells_no_more_than_a_find(store: Store) -
 }
 
 check! { INGEST_DEFERRED = an_ingest_that_defers_its_computed_fields_answers_before_them, "022/135: an ingest made with `defer_computed_fields` answers at its append: there its record reads with its text and a `vec` holding no value and no error, and the lake then makes the embedding with no later write; an ingest without the option answers with its vector filled", embedding }
+
+check! { EMBED_ONLY_DEFERRED = a_write_that_defers_its_embeddings_answers_after_its_functions, "022, extended: a write or an ingest made with `defer_embeddings` answers once every backed field that reads no embedding is filled, before its embedding is made; a function that reads the embedding is filled after it, and with `defer_computed_fields` also set that alone applies", embedding }
+check! { EMBED_ONLY_DEFERRED_OTHERS = a_write_that_defers_its_embeddings_waits_for_no_other_writes_embedding, "022, extended: a write made with `defer_embeddings` does not embed what an earlier write still owes before it answers", embedding }
+check! { EMBED_ONLY_DEFERRED_KEPT = an_embedding_a_write_deferred_alone_is_made_after_a_restart, "022, extended: an embedding deferred with `defer_embeddings` stays owed across a restart and is made after it", reopens }
+
+/// A type embedding its searchable `title` into `vec`, with `name`, the
+/// title as the suite's backing answers it, and `late`, the same from a
+/// function that reads `vec` too: `note`, whose title is written, and
+/// `feed`, whose title a source ingests.
+async fn named_quays(store: &dyn LakeStore, token: &str) -> Result<Lake, Failure> {
+    let config = json!({"token": token, "echo": "title"});
+    let l = echoing(store, "lookup", "title", config.clone()).await?;
+    // A function waits for what its inputs name: this one for `vec`.
+    l.declare_json(json!({
+        "declare": "function", "name": "after", "backing": KIND,
+        "inputs": [{"name": "title", "type": {"kind": "text"}}, {"name": "vec"}],
+        "config": config
+    }))
+    .await?;
+    let fed = FieldDecl {
+        searchable: true,
+        ..sourced("title", StorageKind::Text)
+    };
+    for (ty, title) in [("note", searchable("title")), ("feed", fed)] {
+        let mut declared = quays();
+        declared.name = ty.into();
+        declared.fields[0] = title;
+        for (name, function, reads) in [
+            ("name", "lookup", &["title"][..]),
+            ("late", "after", &["title", "vec"]),
+        ] {
+            let by = computed_by(name, StorageKind::Text, function, reads);
+            declared.fields.push(by);
+        }
+        l.declare(declared).await?;
+    }
+    Ok(l)
+}
+
+/// Upsert the `note` `key` with `opts`, answering the write's position.
+async fn note_titled(
+    l: &Lake,
+    key: &str,
+    title: &str,
+    opts: WriteOpts,
+) -> Result<Position, Failure> {
+    let (note, key) = (TypeName::from("note"), RecordKey::from(key));
+    let fields = patch(json!({"title": title}));
+    let written = l.cat.upsert(&l.own, &note, &key, fields, opts).await;
+    Ok(written.must("upserting a `note`")?.position())
+}
+
+fn embeddings_deferred() -> WriteOpts {
+    WriteOpts {
+        defer_embeddings: true,
+        ..WriteOpts::default()
+    }
+}
+
+async fn a_write_that_defers_its_embeddings_answers_after_its_functions(store: Store) -> Held {
+    let l = named_quays(store.as_ref(), "embed_only_deferred").await?;
+    for (key, ingested, both) in [
+        ("w", false, false),
+        ("i", true, false),
+        ("wb", false, true),
+        ("ib", true, true),
+    ] {
+        let text = format!("held-only-{key}");
+        let ty = if ingested { "feed" } else { "note" };
+        let at = if ingested {
+            let wire = SourceId::from("wire");
+            let opts = lakelands_api::IngestOpts {
+                defer_computed_fields: both,
+                defer_embeddings: true,
+                ..lakelands_api::IngestOpts::default()
+            };
+            let one = vec![source_record(ty, key, json!({"title": text}))];
+            let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &wire, opts, one);
+            let said = said.await.must("ingesting, embeddings deferred")?;
+            said.last().map(|w| w.position)
+        } else {
+            let opts = WriteOpts {
+                defer_computed_fields: both,
+                ..embeddings_deferred()
+            };
+            Some(note_titled(&l, key, &text, opts).await?)
+        };
+        let ty_name = TypeName::from(ty);
+        let got = l.cat.get(&l.own, &ty_name, get_at(key, at));
+        let r = got.await.must("reading the record at its answer")?.data;
+        let (waits, held) = waiting_with(&r, &text);
+        let named = value(&r, "name") == Some(&json!(text));
+        let late = value(&r, "late").is_some_and(|v| !v.is_null());
+        ensure!(
+            waits && named != both && !late,
+            "`{key}` (ingested: {ingested}, both options: {both}) reads at its answer with \
+             no `vec`, no `late`, and `name` filled exactly without both; it reads {held}, \
+             `name` {:?}, `late` {:?}",
+            value(&r, "name"),
+            value(&r, "late")
+        );
+        release(&text);
+        let filled = came(|| async {
+            let r = l.read(ty, key).await;
+            r.is_ok_and(|r| {
+                is_east(&value(&r, "vec").cloned())
+                    && value(&r, "name") == Some(&json!(text))
+                    && value(&r, "late") == Some(&json!(text))
+            })
+        });
+        ensure!(filled.await, "`{key}` is filled whole with no later write");
+    }
+    Ok(())
+}
+
+async fn a_write_that_defers_its_embeddings_waits_for_no_other_writes_embedding(
+    store: Store,
+) -> Held {
+    let l = named_quays(store.as_ref(), "embed_only_others").await?;
+    // One write owing more than one batch holds, 64: its drain asks for the
+    // first batch, and the last record waits for the next.
+    let (first, last) = ("held-first of many", "held-last of many");
+    let text = |n: usize| match n {
+        0 => first.to_owned(),
+        64 => last.to_owned(),
+        n => format!("Quay {n} of many"),
+    };
+    let records = (0..=64)
+        .map(|n| source_record("feed", &format!("m{n:02}"), json!({"title": text(n)})))
+        .collect();
+    let wire = SourceId::from("wire");
+    let opts = lakelands_api::IngestOpts {
+        defer_computed_fields: true,
+        ..lakelands_api::IngestOpts::default()
+    };
+    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &wire, opts, records);
+    said.await.must("ingesting, computed fields deferred")?;
+    let asked = came(|| async { embedded(first) == 1 }).await;
+    ensure!(asked, "the earlier write's embeddings were never asked for");
+    // It queues behind the batch in flight, which is held five seconds at
+    // most.
+    let mine = "held-only-beside";
+    note_titled(&l, "b", mine, embeddings_deferred()).await?;
+    let (b, m) = (l.read("note", "b").await?, l.read("feed", "m64").await?);
+    ensure!(
+        value(&b, "name") == Some(&json!(mine))
+            && waiting_with(&b, mine).0
+            && waiting_with(&m, last).0,
+        "`b` answers with its `name`, before its own embedding and the earlier write's next \
+         batch; `b` reads {b:?}, `m64` reads {m:?}"
+    );
+    for held in [first, last, mine] {
+        release(held);
+    }
+    let all = came(|| async {
+        let (b, m) = (l.read("note", "b").await, l.read("feed", "m64").await);
+        b.is_ok_and(|r| is_east(&value(&r, "vec").cloned()))
+            && m.is_ok_and(|r| is_east(&value(&r, "vec").cloned()))
+    });
+    ensure!(all.await, "both writes' embeddings are made");
+    Ok(())
+}
+
+async fn an_embedding_a_write_deferred_alone_is_made_after_a_restart(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let mut store = opened(&reopen, store, Some(backing::embedder())).await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(quays()).await?;
+    // Held, then failed: the answer does not wait for either.
+    let text = "held-kept quay";
+    unplug_text(text);
+    note_titled(&l, "n", text, embeddings_deferred()).await?;
+    let got = waiting(store.as_ref(), "note", "n").await?;
+    ensure!(
+        got == ((0, 1, 0), None),
+        "the write answers while `vec` is owed and untried: {got:?}"
+    );
+    release(text);
+    let failed = came(|| async {
+        let got = waiting(store.as_ref(), "note", "n").await;
+        got.is_ok_and(|g| g.0.2 == 1)
+    });
+    ensure!(
+        failed.await,
+        "the held call was never answered with its failure"
+    );
+    store = opened(&reopen, store, None).await?;
+    let got = waiting(store.as_ref(), "note", "n").await?;
+    ensure!(
+        got.0.0 == 0 && got.1.is_none(),
+        "`vec` is still owed: {got:?}"
+    );
+    plug_text(text);
+    bind_suites(&store)?;
+    settled(store.as_ref()).await?;
+    let got = waiting(store.as_ref(), "note", "n").await?;
+    ensure!(
+        got.0 == (1, 0, 0) && is_east(&got.1),
+        "the owed embedding is made after the restart: {got:?}"
+    );
+    Ok(())
+}
 
 /// `note`, whose searchable `title` its `vec` embeds.
 fn quays() -> TypeDecl {

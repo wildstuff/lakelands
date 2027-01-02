@@ -183,22 +183,9 @@ impl Call<'_> {
         set.push(Declaration::Type(p.ty.clone()));
         if let Err(e) = self.apply_dry_run(set.clone()) {
             declare::unless_a_migration(e)?;
-            if !values.is_empty() {
-                self.apply_dry_run(values.clone())?;
-            }
-            let view = self.lake.engine.view(None)?;
-            let mut w = self.writer()?;
-            let mut o = w.ontology.clone();
-            for d in &values {
-                put_as_appended(&mut o, d, Some);
-            }
             let mut m = Migration::to(p.ty);
-            // The migration's whole gate, preflight included, over the
-            // ontology its value types would be declared into first.
-            let held = std::mem::replace(&mut w.ontology, o);
-            let gated = self.preflight(&w, &*view, &m);
-            let o = std::mem::replace(&mut w.ontology, held);
-            gated?;
+            // The migration's whole gate, preflight included.
+            let (o, _) = self.preflight_with(&values, &m)?;
             self.authored(&o, &mut m)?;
             set = values;
             set.push(Declaration::Type(m.to));
@@ -207,6 +194,32 @@ impl Call<'_> {
         let w = self.writer()?;
         self.redeclared(&w.ontology, &mut set, false)?;
         Ok(set)
+    }
+
+    /// `m` preflighted over the ontology `values` would be declared into
+    /// first, and that ontology. `values` are refused as `apply_dry_run`
+    /// refuses them; nothing is appended and the writer's ontology is left
+    /// as it was, on a refusal too.
+    pub(crate) fn preflight_with(
+        &self,
+        values: &[Declaration],
+        m: &Migration,
+    ) -> Result<(Ontology, lakelands_api::Reply<MigrationReport>)> {
+        if !values.is_empty() {
+            self.apply_dry_run(values.to_vec())?;
+        }
+        let view = self.lake.engine.view(None)?;
+        let mut w = self.writer()?;
+        let mut o = w.ontology.clone();
+        for d in values {
+            put_as_appended(&mut o, d, Some);
+        }
+        let held = std::mem::replace(&mut w.ontology, o);
+        let report = self.preflight(&w, &*view, m);
+        let o = std::mem::replace(&mut w.ontology, held);
+        let position = view.position().unwrap_or(Position::GENESIS);
+        let data = report?;
+        Ok((o, lakelands_api::Reply { position, data }))
     }
 
     /// A declaration reads only what its author may read (024 and 028,

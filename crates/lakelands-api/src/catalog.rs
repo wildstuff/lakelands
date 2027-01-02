@@ -18,7 +18,7 @@ use crate::expr::Condition;
 use crate::id::{
     LakeId, Position, ProposalId, RecordKey, RelationName, SourceId, TypeName, VerbName, Version,
 };
-use crate::ontology::FieldDecl;
+use crate::ontology::{FieldDecl, ValueTypeDecl};
 use crate::principal::{Principal, WriteContext};
 use crate::quarantine::{
     HostRefused, QuarantineClose, QuarantineFilter, QuarantineId, Quarantined, Quarantining,
@@ -310,6 +310,23 @@ pub trait Catalog: Send + Sync {
     async fn migrate(
         &self,
         who: &Principal,
+        migration: Migration,
+    ) -> Result<Reply<MigrationReport>>;
+
+    /// [`Catalog::migrate`] of a migration whose value types land with it:
+    /// the preflight of a release that declares them first, as `apply`
+    /// declares them, and then migrates over that ontology. A value type
+    /// `apply_dry_run` refuses is refused with the same error, one that
+    /// needs a migration of its own included. Writes neither. With none
+    /// it answers as `migrate`.
+    ///
+    /// The report is that of a lake holding the value types, so its
+    /// `report_id` is not one `migrate_apply` is promised to take: once
+    /// they have landed, ask `migrate` again and apply under its id.
+    async fn migrate_with(
+        &self,
+        who: &Principal,
+        value_types: Vec<ValueTypeDecl>,
         migration: Migration,
     ) -> Result<Reply<MigrationReport>>;
 
