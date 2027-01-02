@@ -241,7 +241,6 @@ impl Holding {
             // owes (115).
             crate::road::resume(&lake, &[crate::remove::settle_owed]);
         }
-        // A declared trigger's series pairs are built beside the writer.
         if lake.declared.swap(false, Ordering::AcqRel) {
             crate::road::resume(&lake, &[crate::build::series_owed]);
         }

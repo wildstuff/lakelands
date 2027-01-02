@@ -169,6 +169,7 @@ mod search_fields;
 mod search_text_weights;
 mod seen_before;
 mod series_builds;
+pub mod series_guard;
 mod set_declared;
 mod set_migrated;
 mod set_names;
@@ -1460,6 +1461,7 @@ pub const ALL: &[Check] = &[
     series_builds::SERIES_REBUILD_SAME_ROWS,
     series_builds::SERIES_BUILD_REGAINED,
     series_builds::SERIES_TOLD,
+    series_guard::SERIES_GUARD_SEEKS,
     rerank::RERANK_REORDERS_THE_WINDOW,
     rerank::RERANK_ONE_WINDOW,
     rerank::RERANK_ONE_WINDOW_ONLY,

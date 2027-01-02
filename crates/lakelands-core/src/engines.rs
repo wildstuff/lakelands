@@ -844,7 +844,7 @@ pub fn series_moved<'a>(
 
 /// The pairs the lake keeps for `decl`'s type: those the guards of the
 /// triggers among `decls` read, or instead the list its `series_index.<type>`
-/// setting (`setting`, in force) names; `null` names none. A series field is
+/// setting (`setting`, in force) names; an empty list names none. A series field is
 /// text, reference, number or decimal, an order field sortable, neither
 /// computed at the read; each pair is answered once.
 pub fn series_pairs<'a>(

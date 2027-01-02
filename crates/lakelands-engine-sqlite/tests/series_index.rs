@@ -12,6 +12,7 @@ use lakelands_api::Location;
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::id::Position;
 use lakelands_api::record::Value;
+use lakelands_conformance::checks::series_guard::upgraded_lake;
 use lakelands_conformance::fixture::{
     build_series_pair, drop_series_pair, fold_series_setting_first, fold_series_setting_last,
     series_book, series_book_reshaped, series_field, setting_record,
@@ -199,5 +200,32 @@ fn a_setting_put_between_two_declarations_of_one_stage_marks_the_type() {
              WHERE k IN ('sorted.book', 'series.book') ORDER BY k)";
     let marks: Option<String> = db.query_row(q, [], |r| r.get(0)).unwrap();
     assert_eq!(marks.as_deref(), Some("series.book sorted.book"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_upgraded_lake_builds_a_triggers_pair_beside_the_writer() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("series-upgraded-{}", std::process::id()));
+    let mut location = Location::sqlite("upgraded", &dir);
+    location.limits.order_chunk = 1;
+    let seams = || lakelands_api::seam::Seams {
+        engines: vec![std::sync::Arc::new(SqliteOpener)],
+        ..Default::default()
+    };
+    let open = async |mode| {
+        lakelands_store::open(location.clone(), seams(), mode)
+            .await
+            .unwrap()
+    };
+    upgraded_lake(open, || {
+        let db = rusqlite::Connection::open(dir.join("projection.db")).unwrap();
+        let rows = "DELETE FROM sort_index WHERE ty = 'tick' AND instr(field, char(31))";
+        assert!(db.execute(rows, []).unwrap() > 0, "the pair's rows");
+        let mark = "DELETE FROM meta WHERE k = 'series.tick'";
+        assert_eq!(db.execute(mark, []).unwrap(), 1, "the pair's mark");
+    })
+    .await
+    .unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
