@@ -505,8 +505,7 @@ pub struct SeriesTold {
     pub order: FieldName,
     /// Whether the pair's rows are whole.
     pub state: SeriesToldState,
-    /// Whether the lake keeps the pair for a trigger, no setting naming
-    /// it; said to a reader who is told the setting.
+    /// Kept for a trigger, no setting in force: said to a reader told it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub by_lake: bool,
 }

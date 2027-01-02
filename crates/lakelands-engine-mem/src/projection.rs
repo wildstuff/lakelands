@@ -488,11 +488,15 @@ impl Projection {
         // A pair's state comes before the records are indexed: a write
         // keeps a started pair's rows, and a declaration starts the pairs
         // a setting folded before it named, so the reindex writes theirs.
-        for ty in &redeclared {
-            let mut state = self.series_state(ty);
+        for ty in redeclared {
+            let mut state = self.series_state(&ty);
             if !state.kept.is_empty() {
                 state.building.append(&mut state.kept);
-                self.set_series(ty, &state);
+                self.set_series(&ty, &state);
+            }
+            // The triggers' pairs are marked once a commit, below.
+            if self.series_setting_at(&ty).is_some() {
+                self.mark_series(&ty);
             }
         }
         // A series setting written into the log fills its type's pairs
@@ -501,15 +505,15 @@ impl Projection {
         for ty in series_types {
             self.rebuild_series(&ty);
         }
-        redeclared.extend(live_series);
-        if declared {
-            redeclared.extend(self.declared().filter_map(|d| match d {
-                Declaration::Type(t) => Some(t.name.clone()),
-                _ => None,
-            }));
-        }
-        for ty in redeclared {
+        for ty in live_series {
             self.mark_series(&ty);
+        }
+        if declared {
+            let state = |ty: &TypeName| Ok(self.series_state(ty));
+            let moved = engines::series_moved(self.declared(), None, state)?;
+            for ty in moved.into_iter().cloned().collect::<Vec<_>>() {
+                self.mark_series(&ty);
+            }
         }
         // The order index follows the head: every record whose latest
         // state the transaction put, every record of a type it declared
@@ -669,7 +673,7 @@ impl Projection {
     }
 
     /// The declarations in force at the head.
-    fn declared(&self) -> impl Iterator<Item = &Declaration> {
+    fn declared(&self) -> impl Iterator<Item = &Declaration> + Clone {
         (self.declarations.values())
             .filter_map(|h| h.latest())
             .map(|d| &d.declaration)
@@ -1062,11 +1066,7 @@ impl Projection {
     /// its `lookup_index.<type>` setting's value (`None`, a view's every
     /// string field, and a name no type declares).
     fn looked_fields(&self, ty: &TypeName) -> Option<BTreeSet<FieldName>> {
-        let index = lakelands_core::engines::DeclaredFor::of(
-            (self.declarations.values())
-                .filter_map(|h| h.latest())
-                .map(|d| &d.declaration),
-        );
+        let index = engines::DeclaredFor::of(self.declared());
         self.looked_fields_in(&index, ty)
     }
 

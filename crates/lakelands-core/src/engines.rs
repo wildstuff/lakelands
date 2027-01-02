@@ -46,7 +46,7 @@ use lakelands_api::engine::{
 };
 use lakelands_api::error::{Case, Detail, Error, Flaw, Part, Place as At, Refusal, Result, Said};
 use lakelands_api::event::SegmentDigest;
-use lakelands_api::expr::{CmpOp, Condition, Expr, Literal};
+use lakelands_api::expr::{CmpOp, Condition, Expr, Literal, extreme};
 use lakelands_api::id::{FieldName, LakeId, Position, RecordKey, RelationName, TypeName};
 use lakelands_api::ontology::{ComputedAt, FieldDecl, StorageKind, TypeDecl};
 use lakelands_api::query::{Edge, MATCH_SPANS, Matched, SearchMode, Span};
@@ -530,7 +530,7 @@ pub fn looked_up<'a>(
     let constraints = t.constraints.iter().map(|c| c.holds.clone());
     let typed = (constraints.chain(series)).filter_map(|c| c.typed().ok());
     out.extend(typed.flat_map(|e| e.series().into_keys()).flat_map(|s| {
-        match lakelands_api::expr::extreme(&s) {
+        match extreme(&s) {
             // the field it orders by is no matched field
             Some((_, rest)) => rest.iter().skip(1).cloned().collect::<Vec<_>>(),
             None => s.into_iter().skip(1).collect(),
@@ -812,25 +812,23 @@ fn guarded(ty: &TypeName, d: &Declaration) -> Vec<(FieldName, FieldName)> {
         _ => None,
     };
     (read.map(|e| e.series()).unwrap_or_default().keys())
-        .filter_map(
-            |key| match lakelands_api::expr::extreme(key).map_or(&key[..], |(_, r)| r) {
-                [order, series, ..] => Some((series.clone(), order.clone())),
-                _ => None,
-            },
-        )
+        .filter_map(|key| match extreme(key).map_or(&key[..], |(_, r)| r) {
+            [order, series, ..] => Some((series.clone(), order.clone())),
+            _ => None,
+        })
         .collect()
 }
 
-/// The types of `heads` that `moved` names (`None`, every one) whose series
+/// The types of `decls` that `moved` names (`None`, every one) whose series
 /// pairs a commit marks again: those with a `state`, or asking for a pair.
 pub fn series_moved<'a>(
-    heads: &'a Heads,
+    decls: impl Iterator<Item = &'a Declaration> + Clone,
     moved: Option<&BTreeSet<TypeName>>,
     mut state: impl FnMut(&TypeName) -> Result<SeriesState>,
 ) -> Result<Vec<&'a TypeName>> {
-    let read = DeclaredFor::of(heads.values());
+    let read = DeclaredFor::of(decls.clone());
     let mut out = Vec::new();
-    for d in heads.values() {
+    for d in decls {
         let Declaration::Type(t) = d else { continue };
         if moved.is_none_or(|m| m.contains(&t.name))
             && (state(&t.name)? != SeriesState::default()
@@ -842,11 +840,10 @@ pub fn series_moved<'a>(
     Ok(out)
 }
 
-/// The pairs the lake keeps for `decl`'s type: those the guards of the
-/// triggers among `decls` read, or instead the list its `series_index.<type>`
-/// setting (`setting`, in force) names; an empty list names none. A series field is
-/// text, reference, number or decimal, an order field sortable, neither
-/// computed at the read; each pair is answered once.
+/// The pairs the lake keeps for `decl`'s type: what the guards of the triggers
+/// among `decls` read, or instead the list `setting` (its `series_index.<type>`
+/// in force) names. A series field is text, reference, number or decimal, an
+/// order field sortable, neither computed at the read; each pair answered once.
 pub fn series_pairs<'a>(
     decl: &TypeDecl,
     decls: impl IntoIterator<Item = &'a Declaration>,

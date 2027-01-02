@@ -41,9 +41,12 @@ async fn ticks(l: &Lake) -> Held {
     Ok(())
 }
 
-/// The index rows a later tick `key` at 15 walks, and whether it fired.
+/// The index rows a later tick `key` (a lower-case word) at a rising price walks, and whether it fired.
 async fn write(l: &Lake, key: &str) -> Result<(u64, bool), Failure> {
-    let fields = json!({"symbol": "A", "at": "2026-01-01T12:00:00Z", "price": 15});
+    // Its own instant (a tie costs the seek a second batch) and a higher price.
+    let n = key.as_bytes()[0] - b'a';
+    let at = format!("2026-01-01T12:00:{n:02}Z");
+    let fields = json!({"symbol": "A", "at": at, "price": 15 + n});
     let before = lakelands_core::engines::rows_walked_in_process();
     let wrote = try_upsert(l.cat.as_ref(), &l.own, "tick", key, fields).await;
     let walked = lakelands_core::engines::rows_walked_in_process() - before;

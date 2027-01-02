@@ -214,9 +214,8 @@ async fn an_upgraded_lake_builds_a_triggers_pair_beside_the_writer() {
         ..Default::default()
     };
     let open = async |mode| {
-        lakelands_store::open(location.clone(), seams(), mode)
-            .await
-            .unwrap()
+        let opened = lakelands_store::open(location.clone(), seams(), mode);
+        opened.await.unwrap()
     };
     upgraded_lake(open, || {
         let db = rusqlite::Connection::open(dir.join("projection.db")).unwrap();

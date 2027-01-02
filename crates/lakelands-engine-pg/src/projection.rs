@@ -1341,9 +1341,8 @@ pub(crate) fn relook(
             db.execute(&statement, &[&ty, &f])?;
         }
     }
-    // A trigger that came or went moves the pairs of the type it is on.
-    for ty in engines::series_moved(kept, moved, |ty| series_of(db, names, ty))? {
-        mark_series(db, names, ty)?;
+    for ty in engines::series_moved(kept.values(), moved, |ty| series_of(db, names, ty))? {
+        mark_series(db, names, ty, true)?;
     }
     Ok(())
 }
@@ -1483,8 +1482,9 @@ pub(crate) fn analyze(db: &mut Db, names: &Names) -> Result<()> {
 /// Mark the pairs [`engines::series_pairs`] asks for `ty` as building, and
 /// leave the pairs no longer asked for out: a read keeps the old road until
 /// each pair's `Keep`, and the fold keeps a building pair's rows from its
-/// `Start`. A pair still asked for and already kept stays kept.
-pub(crate) fn mark_series(db: &mut Db, names: &Names, ty: &TypeName) -> Result<()> {
+/// `Start`. A pair still asked for and already kept stays kept. Without
+/// `triggers`, theirs are left to [`relook`], once a commit.
+fn mark_series(db: &mut Db, names: &Names, ty: &TypeName, triggers: bool) -> Result<()> {
     let Some(decl) = type_at(db, names, ty, None)? else {
         return Ok(());
     };
@@ -1495,6 +1495,9 @@ pub(crate) fn mark_series(db: &mut Db, names: &Names, ty: &TypeName) -> Result<(
         &RecordKey::from(engines::series_index_key(ty)),
     )?;
     let setting = setting.as_ref().and_then(engines::setting_value);
+    if setting.is_none() && !triggers {
+        return Ok(());
+    }
     let named = engines::series_pairs(&decl, &head_declarations(db, names)?, setting);
     let mut state = series_of(db, names, ty)?;
     for field in engines::mark_pairs(&mut state, named) {
@@ -1569,7 +1572,7 @@ pub(crate) fn rebuild_sorted(
     ty: &TypeName,
     through: Position,
 ) -> Result<u64> {
-    // A series pair's rows are the host's: a `sort_index` rebuild leaves
+    // A series pair's rows are not chosen: a `sort_index` rebuild leaves
     // them, and `sorted_fields` never names one (097 §How a lake with
     // records gets it).
     db.execute(
@@ -3011,7 +3014,7 @@ impl Buffer {
             rebuild_series(db, names, &ty)?;
         }
         for ty in live_series {
-            mark_series(db, names, &ty)?;
+            mark_series(db, names, &ty, true)?;
         }
         for ty in self.live_looked {
             mark_looked(db, names, &ty)?;
@@ -3391,7 +3394,7 @@ pub(crate) fn put_declaration(
     // The pairs the setting at the head names are building under it, so a
     // setting put before the declaration that first declares its fields
     // starts its pairs here, as one put over a built pair restarts them.
-    mark_series(db, names, &t.name)?;
+    mark_series(db, names, &t.name, false)?;
     Ok(Some(t.name.clone()))
 }
 

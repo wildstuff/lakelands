@@ -891,7 +891,7 @@ pub fn view_kept(value: Option<&Value>) -> bool {
 ///   index is kept of its kept records.
 /// - `series_index.<type>` names a declared stored type and holds an
 ///   array of pairs of the names of fields it declares, the series field
-///   first, or `None` or `null` for no index. A pair's series field is
+///   first, or `None` or `null` for no setting. A pair's series field is
 ///   text, reference, number or decimal; its order field is of a kind an
 ///   order index keeps ([`sortable`]); neither is computed at the read.
 /// - `search_weights.<type>` names a declared stored type and holds an
