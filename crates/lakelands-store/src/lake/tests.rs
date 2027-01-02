@@ -848,10 +848,9 @@ async fn a_removals_restate_is_scoped() {
         owns: false,
     };
     let done = door.remove_values(&crm, &all, false, None).await;
-    assert_eq!(done.expect("the removal runs").events, 20);
-    let way = lake
-        .forget_way()
-        .expect("the removal restated the projection");
+    let done = done.expect("the removal runs");
+    assert_eq!(done.events, 20);
+    let way = done.way;
     assert!(
         way.scoped && way.why.is_empty() && way.records == 20,
         "the removal restated its twenty records by the scoped refold, with no reason for the \

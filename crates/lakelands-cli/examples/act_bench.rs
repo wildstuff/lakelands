@@ -7,14 +7,28 @@
 //! target/release/examples/act_bench --scratch <dir> [--no-remove] \
 //!     --steps 100000,500000,1000000,2500000
 //! target/release/examples/act_bench --scratch <dir> --set <n>,<deliveries>
+//! target/release/examples/act_bench --scratch <dir> --apart <n> \
+//!     [--pg <url>] [--within <factor>]
 //! ```
 //!
 //! `--steps` grows one lake through each size, and at each runs the acts
 //! on a copy of it: a removal of one delivery of 1 000 records from the
 //! middle of the lake, a forget after it, then on fresh copies a forget
 //! and a purge of a source of 1 000 records. `--set` takes many
-//! deliveries back in one act. It prints one line per step and asserts
-//! nothing. Every knob is an argument. Record 099's split of an act into
+//! deliveries back in one act. `--apart` holds a removal's preflight
+//! against its act (lakelands#2272): a lake of `n` deliveries of one
+//! record each, every one a key apart, from which one delivery is taken
+//! twice over, by the handle that loaded it and so has timed no rebuild
+//! and no reclaim, and by the same handle once it has timed a reclaim. It
+//! prints the preflight's `expected_ms` beside the act's time, and with
+//! `--within` fails where one is more than that factor off the other.
+//! The stated factor is `--within 3` at 50 000, on either engine: the
+//! figure is the preflight's walk and the way's time, and the act does
+//! more than that.
+//! With `--pg` the lake is the schema `lakelands_bench` of that database,
+//! which is to be absent before a run and is left behind by it. The other
+//! modes print one line per step and assert nothing. Every knob is an
+//! argument. Record 099's split of an act into
 //! its layers came from timers in a scratch build, not from here. The
 //! `way` a line prints is the store's forecast, made before the pass, and
 //! never a timing of the pass or of a rebuild.
@@ -25,6 +39,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use lakelands_api::engine::OpenMode;
+use lakelands_api::location::{EngineConfig, PgTlsMode};
 use lakelands_api::principal::{Access, Grants, PrincipalKind};
 use lakelands_api::record::SourceRecord;
 use lakelands_api::seam::Seams;
@@ -64,13 +79,19 @@ fn rec(n: usize) -> SourceRecord {
 }
 
 async fn open(dir: &Path, mode: OpenMode) -> Arc<dyn LakeStore> {
+    at(dir, Location::sqlite("bench", dir.join("lake")), mode).await
+}
+
+async fn at(dir: &Path, location: Location, mode: OpenMode) -> Arc<dyn LakeStore> {
     let keys = lakelands_backings::keyring::FileKeyring::new(dir.join("keys"));
     let seams = Seams {
-        engines: vec![Arc::new(lakelands_engine_sqlite::SqliteOpener)],
+        engines: vec![
+            Arc::new(lakelands_engine_sqlite::SqliteOpener),
+            Arc::new(lakelands_engine_pg::PgOpener),
+        ],
         keys: Some(Arc::new(keys) as _),
         ..Seams::default()
     };
-    let location = Location::sqlite("bench", dir.join("lake"));
     lakelands_store::open(location, seams, mode)
         .await
         .expect("opens")
@@ -247,6 +268,77 @@ async fn set(dir: &Path, n: usize, many: usize) {
     store.close().await.unwrap();
 }
 
+/// Take one delivery of `n` sealed apart back, twice, and hold each
+/// preflight's figure against its act.
+async fn apart(dir: &Path, n: usize, pg: Option<String>, within: Option<f64>) {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).unwrap();
+    let location = match pg {
+        Some(url) => {
+            let mut location = Location::postgres("bench", url);
+            // A server on this machine's loopback, as a bench's is, speaks
+            // no TLS.
+            if let EngineConfig::Postgres { tls, .. } = &mut location.engine {
+                tls.mode = PgTlsMode::Disable;
+            }
+            location
+        }
+        None => Location::sqlite("bench", dir.join("lake")),
+    };
+    let store = at(dir, location, OpenMode::Create).await;
+    declare(&store).await;
+    let cat = store.catalog(WriteContext::default());
+    let t = Instant::now();
+    for from in (0..n).step_by(1000) {
+        let recs: Vec<_> = (from..n.min(from + 1000))
+            .map(|i| SourceRecord {
+                delivery: Some(format!("one-{i:07}").as_str().into()),
+                ..rec(i)
+            })
+            .collect();
+        let opts = IngestOpts {
+            sealed_apart: true,
+            ..Default::default()
+        };
+        lakelands_api::catalog::ingest_all_with(&*cat, &who(), &"load".into(), opts, recs)
+            .await
+            .unwrap();
+    }
+    println!("A n={n} built {} ms", ms(t));
+    let load = SourceId::from("load");
+    for (turn, i) in [("first", n / 2), ("second", n / 3)] {
+        let sel = Selection::Delivery(DeliveryId::from(format!("one-{i:07}").as_str()));
+        let t = Instant::now();
+        let p = store.remove_values_preflight(&load, &sel).await.unwrap();
+        println!(
+            "A n={n} {turn} preflight {} ms expected_ms={} untimed={} keys_apart={} way={:?}",
+            ms(t),
+            p.expected_ms,
+            p.reclaim_untimed,
+            p.apart.len(),
+            p.way
+        );
+        let t = Instant::now();
+        let r = store
+            .remove_values(&load, &sel, false, Some(&p.report_id))
+            .await
+            .unwrap();
+        let act = ms(t).max(1);
+        let factor = act as f64 / p.expected_ms.max(1) as f64;
+        println!(
+            "A n={n} {turn} act {act} ms, {factor:.2} of the preflight's figure, scoped={} reclaimed={:?} owed={:?}",
+            r.way.scoped, r.reclaimed, r.reclaim_owed
+        );
+        if let Some(within) = within {
+            assert!(
+                (1.0 / within..=within).contains(&factor),
+                "the act is {factor:.2} of its preflight's figure, outside a factor of {within}"
+            );
+        }
+    }
+    store.close().await.unwrap();
+}
+
 #[tokio::main(flavor = "multi_thread", worker_threads = 4)]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -254,6 +346,11 @@ async fn main() {
     if let Some(list) = arg(&args, "--set") {
         let of = numbers(&list);
         return set(&scratch, of[0], of[1]).await;
+    }
+    if let Some(n) = arg(&args, "--apart") {
+        let n = n.parse().expect("a number");
+        let within = arg(&args, "--within").map(|f| f.parse().expect("a factor"));
+        return apart(&scratch, n, arg(&args, "--pg"), within).await;
     }
     let steps = numbers(&arg(&args, "--steps").expect("--steps <n,n,...>"));
     let also_remove = !args.iter().any(|a| a == "--no-remove");

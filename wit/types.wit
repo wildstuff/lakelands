@@ -2185,9 +2185,9 @@ interface types {
     /// and references it leaves broken, the versions of the source's key
     /// it destroys, the keys of deliveries sealed apart it destroys alone,
     /// and the values of erasable fields it redacts only, the
-    /// events its rebuild folds and the time it is
-    /// expected to hold the writer's lock, the position, the act's
-    /// reclaim, and a preflight's id.
+    /// log's events, which a rebuild folds, the time the act is expected
+    /// to hold the writer's lock and the way that time is of, the
+    /// position, the act's reclaim, and a preflight's id.
     record remove-report {
         source: source-id,
         selection: selection,
@@ -2209,6 +2209,7 @@ interface types {
         log-events: u64,
         expected-ms: u64,
         reclaim-untimed: bool,
+        way: forget-way,
         position: position,
         reclaimed: option<compact-report>,
         reclaim-owed: option<string>,

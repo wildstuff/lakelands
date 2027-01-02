@@ -471,9 +471,9 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   (`Selection::Deliveries`), or of what it says it observed before a time
   (`Selection::SeenBefore`, its `seen_at`), and nothing another hand
   wrote. It appends `values_removed`, retires each record the source
-  made left holding nothing of another hand, rebuilds and reclaims, all
-  under the writer's lock, as
-  forgetting does; its preflight, `remove_values_preflight`, says what
+  made left holding nothing of another hand, restates the projection by
+  the scoped refold or the rebuild (`way`, as in `ForgetReport`) and
+  reclaims, as forgetting does; its preflight, `remove_values_preflight`, says what
   it takes, keeps and retires, what is computed again, the constraints
   and references it leaves broken, the required fields it leaves empty
   (a breach of `required` naming the field), and how long it expects to

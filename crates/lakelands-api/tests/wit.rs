@@ -990,6 +990,7 @@ fn remove_report() -> lakelands_api::write::RemoveReport {
         unshredded: 1,
         log_events: 9,
         expected_ms: 1,
+        way: forget_way(),
         reclaim_untimed: true,
         position: Position(3),
         reclaimed: Some(compact_report()),

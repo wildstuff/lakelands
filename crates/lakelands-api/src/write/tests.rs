@@ -152,3 +152,14 @@ fn the_kinds_a_declaration_names_hold_every_variant() {
     places.sort_unstable();
     assert_eq!(places, (0..DECLARATION_KINDS.len()).collect::<Vec<_>>());
 }
+
+#[test]
+fn a_ways_time_is_that_of_the_way_it_takes() {
+    let way = |scoped| ForgetWay {
+        scoped,
+        scoped_ms: 2,
+        rebuild_ms: 3,
+        ..ForgetWay::default()
+    };
+    assert_eq!((way(true).expected_ms(), way(false).expected_ms()), (2, 3));
+}

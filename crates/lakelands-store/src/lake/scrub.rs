@@ -752,6 +752,7 @@ pub(crate) fn plan(
     set: &[SourceId],
     acts: &[crate::remove::Removal],
     rebuild: bool,
+    hidden: &BTreeSet<TypeName>,
 ) -> Result<Plan> {
     let mut plan = Plan::default();
     if rebuild {
@@ -844,6 +845,13 @@ pub(crate) fn plan(
             }
         }
     })?;
+    // A principal's preflight plans as if the sources had written no
+    // record of a type it is not shown (116).
+    if !hidden.is_empty() {
+        keys.retain(|(ty, _)| !hidden.contains(ty));
+        // An output no shown record names may be a hidden one's.
+        plan.outputs.clear();
+    }
     let sealed = sealed_any;
     for kind in kinds {
         let why = format!("a source wrote a `{kind}` event, which only a rebuild restates");
@@ -1205,6 +1213,9 @@ fn refers(d: &TypeDecl) -> impl Iterator<Item = &TypeName> {
 pub(crate) struct Restate {
     /// How it restates.
     way: Way,
+    /// The way as a report states it: as planned, and judged again where a
+    /// page falls back to the rebuild; `None` where nothing is restated.
+    pub(crate) chosen: Option<ForgetWay>,
     /// The sources it forgot and the acts it restated: the lists say
     /// rebuilt when the last page is folded.
     set: Vec<SourceId>,
@@ -1350,7 +1361,7 @@ impl Restate {
         acts: &[crate::remove::Removal],
         rebuild: bool,
     ) -> Result<Restate> {
-        let plan = plan(lake, view, set, acts, rebuild)?;
+        let plan = plan(lake, view, set, acts, rebuild, &BTreeSet::new())?;
         Ok(Self::planned(lake, view, set, acts, plan))
     }
 
@@ -1364,7 +1375,7 @@ impl Restate {
         plan: Plan,
     ) -> Restate {
         let way = plan.way(lake, view.position().map_or(0, |p| p.0));
-        *lock(&lake.way) = Some(way.clone());
+        let chosen = Some(way.clone());
         let head = view.position().unwrap_or(Position::GENESIS);
         let way = match way.scoped {
             true => Way::Scoped(plan),
@@ -1372,6 +1383,7 @@ impl Restate {
         };
         Restate {
             way,
+            chosen,
             set: set.to_vec(),
             acts: acts.to_vec(),
             extra: Keys::new(),
@@ -1399,6 +1411,7 @@ impl Restate {
     pub(crate) fn done() -> Restate {
         Restate {
             way: Way::Nothing,
+            chosen: None,
             set: Vec::new(),
             acts: Vec::new(),
             extra: Keys::new(),
@@ -1461,7 +1474,7 @@ impl Restate {
             Page::Rebuild => {
                 let plan = plan.as_mut().expect("a scoped restate has its plan");
                 let way = plan.way(lake, w.tip.as_ref().map_or(0, |t| t.0.0));
-                *lock(&lake.way) = Some(way);
+                self.chosen = Some(way);
                 lake.rebuild_held(w)?;
                 // The pass ended as the rebuild: its pages' rate says
                 // nothing of what a scoped refold takes (099).
