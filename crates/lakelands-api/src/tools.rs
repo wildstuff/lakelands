@@ -1767,6 +1767,8 @@ fn generic_tools(lake: &LakeDescription, out: &mut Vec<ToolSpec>) {
                         "description": "Fields of `to` whose `initial` each live record that holds no value takes; the report counts them (`filled`)."})),
                     ("views", json!({"type": "array", "items": {"type": "object"},
                         "description": "Views over the type, each declared again as it reads after the migration: judged with it, and declared in its append."})),
+                    ("value_types", json!({"type": "array", "items": {"type": "object"},
+                        "description": "Value types declared with `to`: the preflight judges the migration as if they had landed. Not with `report_id` or `value_type`."})),
                     ("report_id", json!({"type": "string"})),
                 ]),
                 &[],
