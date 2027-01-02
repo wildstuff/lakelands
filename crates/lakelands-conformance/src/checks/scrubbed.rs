@@ -444,6 +444,8 @@ async fn hidden_takes(
 // take over it: the act falls back, and says so.
 async fn a_removal_that_falls_back_to_the_rebuild_says_so(store: Store, given: Given) -> Held {
     let keys = || with(&Arc::new(Keys::default()));
+    // A store that refuses every call says so before a twin is asked for.
+    store.head().await.must("the lake's head")?;
     let twin = (given.twin)(store.lake().clone(), keys()).await;
     let (asked, _) = take_back(twin.map_err(opened("twin"))?.as_ref()).await?;
     let over = Limits {
@@ -470,9 +472,9 @@ async fn a_removal_names_the_way_its_preflight_planned_and_its_act_took(
         forget_rebuild: true,
         ..limits()
     };
-    let scoped = twin().await.map_err(opened("twin"))?;
     let rebuilt = (given.relimit)(store, keys(), forced).await;
     let rebuilt = rebuilt.map_err(opened("lake"))?;
+    let scoped = twin().await.map_err(opened("twin"))?;
     let (asked, done) = take_back(scoped.as_ref()).await?;
     ensure!(
         asked.way.scoped
@@ -537,9 +539,9 @@ async fn a_scoped_refold_answers_as_the_rebuild_at_every_position(
         forget_rebuild: true,
         ..limits()
     };
-    let scoped = twin().await.map_err(opened("twin"))?;
     let rebuilt = (given.relimit)(store, keys(), forced).await;
     let rebuilt = rebuilt.map_err(opened("lake"))?;
+    let scoped = twin().await.map_err(opened("twin"))?;
     for s in [&rebuilt, &scoped] {
         let l = Lake::of(s.as_ref());
         declared(&l).await?;
