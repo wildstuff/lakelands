@@ -423,7 +423,6 @@ impl Lake {
             rebuilt_rate: AtomicU64::new(0),
             reclaim_ms: AtomicU64::new(0),
             scoped_rate: AtomicU64::new(0),
-            way: Mutex::new(None),
             acted: (AtomicU64::new(0), AtomicI64::new(i64::MIN)),
             thinning: Mutex::default(),
             reclaim_owed: Mutex::new(None),

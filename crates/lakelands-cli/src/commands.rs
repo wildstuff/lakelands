@@ -1137,8 +1137,8 @@ pub async fn values_remove(
             out,
             format!(
                 "{source}: preflight at position {head}; the act holds the writer about {seconds} s \
-                 ({} events){untimed}; remove with --report {id}",
-                report.log_events
+                 ({}){untimed}; remove with --report {id}",
+                report.folds()
             ),
         );
     }

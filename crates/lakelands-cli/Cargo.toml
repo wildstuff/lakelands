@@ -12,6 +12,11 @@ publish.workspace = true
 name = "lakelands"
 path = "src/main.rs"
 
+# It opens a PostgreSQL lake where it is asked to.
+[[example]]
+name = "act_bench"
+required-features = ["pg"]
+
 [dependencies]
 async-trait.workspace = true
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context"] }

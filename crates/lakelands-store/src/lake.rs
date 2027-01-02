@@ -349,9 +349,6 @@ pub struct Lake {
     /// The projection the fold writes to, scoped while a forgetting
     /// refolds the records its sources wrote ([`scrub`]).
     scoped: scrub::Scoped,
-    /// How the last forgetting this handle finished restated the
-    /// projection.
-    way: Mutex<Option<lakelands_api::write::ForgetWay>>,
     /// The end of the last act (058, 065, 099) this handle folded itself,
     /// or read at its open for the forgetting and removal acts the open
     /// knows: its `act_whole` where the log holds one, else the
@@ -1323,12 +1320,6 @@ impl Lake {
     /// The projection the fold writes to.
     fn store(&self) -> &dyn ProjectionStore {
         &self.scoped
-    }
-
-    /// How the last forgetting this handle finished restated the
-    /// projection, where one did since this was last asked.
-    pub(crate) fn forget_way(&self) -> Option<lakelands_api::write::ForgetWay> {
-        lock(&self.way).take()
     }
 
     /// Finish what a forgetting (058) or a removal (065) left owed, as the
