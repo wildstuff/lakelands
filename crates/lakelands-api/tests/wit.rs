@@ -590,7 +590,7 @@ fn write_opts() -> WriteOpts {
         expected_version: Some(Version(1)),
         idempotency_key: Some("i".into()),
         defer_computed_fields: true,
-        defer_embeddings: false,
+        defer_embeddings: true,
         admit_breaches: true,
         by: None,
     }
