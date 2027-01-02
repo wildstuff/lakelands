@@ -784,10 +784,7 @@ fn of_set(
     let mut set = ForgetSetReport {
         sources: reports,
         events,
-        expected_ms: match way.scoped {
-            true => way.scoped_ms,
-            false => way.rebuild_ms,
-        },
+        expected_ms: way.expected_ms(),
         reclaim_untimed: lake.untimed(),
         way,
         position: view.position().unwrap_or(Position::GENESIS),
@@ -836,13 +833,15 @@ fn beside(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Removal>> {
 /// How forgetting `set` at `view`'s head would restate the projection,
 /// restating the acts `acts` beside it: by the scoped refold or the
 /// rebuild, and why.
-fn way(
+pub(crate) fn way(
     lake: &Lake,
     view: &dyn ProjectionView,
     set: &[SourceId],
     acts: &[crate::remove::Removal],
+    hidden: &BTreeSet<TypeName>,
 ) -> Result<ForgetWay> {
-    let plan = crate::lake::scrub::plan(lake, view, set, acts, lake.limits.forget_rebuild)?;
+    let rebuild = lake.limits.forget_rebuild;
+    let plan = crate::lake::scrub::plan(lake, view, set, acts, rebuild, hidden)?;
     Ok(plan.way(lake, view.position().map_or(0, |p| p.0)))
 }
 
@@ -868,7 +867,7 @@ fn preflight_of(lake: &Lake, set: &[SourceId], known: bool) -> Result<ForgetSetR
     // The removal acts the finish would restate beside the forgotten
     // sources, so the way asked here is the way the act takes.
     let restating = beside(lake, view.as_ref())?;
-    let way = way(lake, view.as_ref(), set, &restating)?;
+    let way = way(lake, view.as_ref(), set, &restating, &BTreeSet::new())?;
     let mut report = of_set(reports, view.as_ref(), lake, way);
     let through = lake
         .report_head(view.position())?
@@ -1158,8 +1157,8 @@ impl Forget {
             .into_keys()
             .collect();
         let beside = beside(lake, view)?;
-        let plan =
-            crate::lake::scrub::plan(lake, view, &self.set, &beside, lake.limits.forget_rebuild)?;
+        let (rebuild, none) = (lake.limits.forget_rebuild, BTreeSet::new());
+        let plan = crate::lake::scrub::plan(lake, view, &self.set, &beside, rebuild, &none)?;
         self.way = plan.way(lake, view.position().map_or(0, |p| p.0));
         self.ahead = Some(crate::lake::scrub::Restate::planned(
             lake, view, &self.set, &beside, plan,
@@ -1321,7 +1320,7 @@ impl Forget {
                 Ok(Turned::More)
             }
             crate::lake::scrub::Stepped::Done(reclaimed) => {
-                self.finish_report(lake, reclaimed);
+                self.finish_report(lake, restate.chosen, reclaimed);
                 Ok(Turned::Whole)
             }
         }
@@ -1688,6 +1687,7 @@ impl Forget {
     fn finish_report(
         &mut self,
         lake: &Lake,
+        chosen: Option<ForgetWay>,
         reclaimed: Option<lakelands_api::write::CompactReport>,
     ) {
         let Some(report) = self.report.as_mut() else {
@@ -1696,7 +1696,7 @@ impl Forget {
         report.reclaimed = reclaimed;
         report.reclaim_owed = lake.reclaim_owed();
         report.position = report.position.max(self.position);
-        report.way = lake.forget_way().unwrap_or(report.way.clone());
+        report.way = chosen.unwrap_or(report.way.clone());
         settle(report);
     }
 }

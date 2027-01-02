@@ -1068,6 +1068,7 @@ pub const ALL: &[Check] = &[
     scrubbed::SCRUBBED,
     scrubbed::SCRUB_FALLBACK,
     scrubbed::SCRUB_CRASH,
+    scrubbed::REMOVAL_WAY,
     scrubbed::RESTATE_SCOPED_FOR_A_REMOVAL,
     scrubbed::RESTATE_TELLS_EVERY_ACT,
     scrubbed::RESTATE_WRITES_GO_ON,

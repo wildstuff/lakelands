@@ -42,7 +42,7 @@ use lakelands_api::ontology::TypeDecl;
 use lakelands_api::principal::{Principal, Renamed};
 use lakelands_api::record::{Origin, StoredRecord, Value};
 use lakelands_api::write::{
-    Breach, RecordField, RemoveReport, RemovedField, Selection, TypeRetired,
+    Breach, ForgetWay, RecordField, RemoveReport, RemovedField, Selection, TypeRetired,
 };
 use lakelands_api::{Error, FieldName, Position, RecordKey, Result, SourceId, Timestamp, TypeName};
 use lakelands_core::links;
@@ -977,6 +977,7 @@ fn report_of(
         unshredded,
         log_events,
         expected_ms: lake.expected_ms(log_events),
+        way: Default::default(),
         reclaim_untimed: lake.untimed(),
         position: head.unwrap_or(Position::GENESIS),
         reclaimed: None,
@@ -985,6 +986,32 @@ fn report_of(
         quarantined,
         beyond_sight: false,
     })
+}
+
+/// The act of removal as its event will state it, for the restate's plan.
+fn removal_of(
+    (at, before): (Position, Option<Position>),
+    source: &SourceId,
+    selection: &Selection,
+    (keys, apart): (&[KeyId], &[KeyId]),
+) -> Removal {
+    Removal {
+        at,
+        source: Some(source.clone()),
+        selection: selection.clone(),
+        before,
+        keys: keys.to_vec(),
+        apart: apart.to_vec(),
+        fixed: Fixed::default(),
+        chain: None,
+        owners: Vec::new(),
+    }
+}
+
+/// State the way `report`'s act restates the projection, and its time.
+fn took(report: &mut RemoveReport, way: ForgetWay) {
+    report.expected_ms = way.expected_ms();
+    report.way = way;
 }
 
 /// The closes of the open quarantined records of `source` whose last
@@ -1150,7 +1177,7 @@ pub fn preflight(
     let mut shown = None;
     if !hidden.is_empty() {
         let (at, sel) = ((at, all.as_slice()), (source, selection));
-        let g = Gathered::hiding(lake, view.as_ref(), &ontology, sel, at, hidden)?;
+        let g = Gathered::hiding(lake, view.as_ref(), &ontology, sel, at, hidden.clone())?;
         shown = Some((Judged::of(lake, view.as_ref(), &ontology, &g)?, g));
     }
     let (judged_shown, g) = shown.as_ref().map_or((&judged, &g), |(j, g)| (j, g));
@@ -1184,6 +1211,15 @@ pub fn preflight(
     let through = view.position().unwrap_or(Position::GENESIS);
     let shown = |t: &TypeName| sees.as_ref().is_none_or(|s| s.ty(t).is_ok());
     report.report_id = preflight::id(through, &selected(source, selection, judged_shown, shown));
+    // Planned over the act it would append, as the act's walk plans it.
+    let act = removal_of((g.at, g.before), source, selection, (&keys, &apart));
+    let acts = std::slice::from_ref(&act);
+    let mut way = crate::forget::way(lake, view.as_ref(), &[], acts, &hidden)?;
+    // The reasons name declarations, some perhaps not shown.
+    if !hidden.is_empty() {
+        way.why.clear();
+    }
+    took(&mut report, way);
     report.expected_ms = (report.expected_ms).saturating_add(crate::lake::elapsed_ms(began));
     Ok(report)
 }
@@ -1575,7 +1611,11 @@ impl Job for Remove {
         self.gathered = Some(g);
         // The restate the act leaves, planned here off the writer with
         // the act as this walk judges it (099).
-        self.ahead = Some(lake.restate_for_act(view, &self.removal())?);
+        let ahead = lake.restate_for_act(view, &self.removal())?;
+        if let (Some(report), Some(way)) = (self.report.as_mut(), ahead.chosen.clone()) {
+            took(report, way);
+        }
+        self.ahead = Some(ahead);
         Ok(())
     }
 
@@ -1791,17 +1831,8 @@ impl Remove {
             Some(g) => (g.at, g.before),
             None => (self.act.unwrap_or(self.position), None),
         };
-        Removal {
-            at,
-            source: Some(self.source.clone()),
-            selection: self.selection.clone(),
-            before,
-            keys: self.keys.clone(),
-            apart: self.apart.clone(),
-            fixed: Fixed::default(),
-            chain: None,
-            owners: Vec::new(),
-        }
+        let keys = (self.keys.as_slice(), self.apart.as_slice());
+        removal_of((at, before), &self.source, &self.selection, keys)
     }
 
     /// One turn of the restate, a page of the projection: the writer is
@@ -1819,14 +1850,19 @@ impl Remove {
                 Ok(Turned::More)
             }
             crate::lake::scrub::Stepped::Done(reclaimed) => {
-                self.answered(lake, reclaimed);
+                self.answered(lake, restate.chosen, reclaimed);
                 Ok(Turned::Whole)
             }
         }
     }
 
     /// The report as the restate and the reclaim leave it.
-    fn answered(&mut self, lake: &Lake, reclaimed: Option<lakelands_api::write::CompactReport>) {
+    fn answered(
+        &mut self,
+        lake: &Lake,
+        chosen: Option<ForgetWay>,
+        reclaimed: Option<lakelands_api::write::CompactReport>,
+    ) {
         let mut report = self.report.take().unwrap_or_else(|| RemoveReport {
             source: self.source.clone(),
             selection: self.selection.clone(),
@@ -1847,6 +1883,7 @@ impl Remove {
             unshredded: 0,
             log_events: 0,
             expected_ms: 0,
+            way: Default::default(),
             reclaim_untimed: lake.untimed(),
             position: self.position,
             reclaimed: None,
@@ -1855,6 +1892,9 @@ impl Remove {
             quarantined: Vec::new(),
             beyond_sight: false,
         });
+        if let Some(way) = chosen {
+            took(&mut report, way);
+        }
         report.reclaimed = reclaimed;
         report.reclaim_owed = lake.reclaim_owed();
         report.position = report.position.max(self.position);
@@ -1971,7 +2011,6 @@ impl Remove {
                 Some(mut report) => {
                     let log_events = view.position().map_or(0, |p| p.0);
                     report.log_events = log_events;
-                    report.expected_ms = lake.expected_ms(log_events);
                     report.reclaim_untimed = lake.untimed();
                     report.reclaim_owed = lake.reclaim_owed();
                     report

@@ -2408,6 +2408,16 @@ pub struct ForgetWay {
     pub rebuild_ms: u64,
 }
 
+impl ForgetWay {
+    /// How long the way chosen is expected to take, in milliseconds.
+    pub fn expected_ms(&self) -> u64 {
+        match self.scoped {
+            true => self.scoped_ms,
+            false => self.rebuild_ms,
+        }
+    }
+}
+
 /// Records of one type a forgetting reads, with the first keys.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForgetRecords {
@@ -2582,13 +2592,18 @@ pub struct RemoveReport {
     /// plaintext, or sealed under a version that also seals values outside
     /// the selection. `require_shredded` refuses the act while any are.
     pub unshredded: u64,
-    /// The events the act's rebuild folds again: the log's length.
+    /// The log's length, which a rebuild folds again.
     pub log_events: u64,
     /// How long the act is expected to hold the writer's lock, in
-    /// milliseconds: an estimate, `log_events` at the rate the last
-    /// rebuild this handle ran folded, the last reclaim's time and the
-    /// preflight's own walk, as [`ForgetReport::expected_ms`].
+    /// milliseconds: an estimate, the time of [`Self::way`] with the last
+    /// reclaim's, and in a preflight's answer its own walk, as
+    /// [`ForgetReport::expected_ms`].
     pub expected_ms: u64,
+    /// The way the act restates the projection, whose time `expected_ms`
+    /// is: as the preflight planned it, and in the act's answer the way
+    /// it took.
+    #[serde(default)]
+    pub way: ForgetWay,
     /// Whether `expected_ms` leaves the reclaim out because this lake has
     /// not timed one yet (before its first reclaim): the act may take longer than it says.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -2742,6 +2757,22 @@ impl EraseReport {
 }
 
 impl RemoveReport {
+    /// What the act folds again, the way [`Self::way`] names.
+    pub fn folds(&self) -> String {
+        let way = &self.way;
+        match way.scoped {
+            true => format!(
+                "refolding {} for {}",
+                counted(way.events, "event"),
+                counted(way.records, "record")
+            ),
+            false => format!(
+                "rebuilding the projection from {}",
+                counted(self.log_events, "event")
+            ),
+        }
+    }
+
     /// The report in sentences, for a host to tell its operator.
     pub fn said(&self) -> Vec<String> {
         let what = match (&self.selection, self.before) {
@@ -2880,13 +2911,13 @@ impl RemoveReport {
                 be(n)
             ));
         }
-        let (n, ms) = (counted(self.log_events, "event"), self.expected_ms);
+        let (folds, ms) = (self.folds(), self.expected_ms);
         let untimed = match self.reclaim_untimed {
             true => UNTIMED,
             false => "",
         };
         said.push(format!(
-            "The act refolds {n}: {ms} ms of the writer's lock, the figure the summary rounds to seconds{untimed}."
+            "The act holds the writer's lock {ms} ms, {folds}; the summary rounds the figure to seconds{untimed}."
         ));
         said
     }

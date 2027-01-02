@@ -7,7 +7,7 @@
 use lakelands_api::error::lock;
 use lakelands_api::quarantine::{ClosedWhy, QuarantineId};
 use lakelands_api::read::{Find, ReadAt};
-use lakelands_api::write::ForgetWay;
+use lakelands_api::write::{ForgetWay, RemoveReport};
 use lakelands_api::{DeliveryId, IngestOpts};
 
 use super::erasable::{Keys, person, with};
@@ -18,6 +18,12 @@ use crate::prelude::*;
 check!(
     SCRUBBED = a_scoped_refold_answers_as_the_rebuild_at_every_position,
     "058, extended (lakelands#1120): where nothing but their own states reads the records a source wrote, `forget_preflight` and `forget_source` name the scoped refold, counting its records and events beside both expected times, and with `limits.forget_rebuild` they name the rebuild, saying the host asks for it; twin lakes fed one log, one forgetting each way, answer alike at every position: each record's fields with provenance, a value another source overwrote, a record the source alone brought retired and one an author co-owns erased, a derived field and a function's recorded output computed from the erased value, values written before and after a migration, `find` with its total, an order and a `where` on the erased field, a lexical search for the erased, retired and overwritten values, `describe_type`, and the records of a type no record restated reads, written before and after its own migration; a rebuild after the scoped refold answers the same",
+    given
+);
+
+check!(
+    REMOVAL_WAY = a_removal_names_the_way_its_preflight_planned_and_its_act_took,
+    "099, extended (lakelands#2272): a removal's preflight names the way its act will restate the projection, the scoped refold or the rebuild, and its `expected_ms` counts that way's time; the act answers the way it took; with `limits.forget_rebuild` both name the rebuild, saying the host asks for it, one not shown a type being told no reason; a report written without `way` still reads",
     given
 );
 
@@ -375,6 +381,78 @@ async fn forget(store: &dyn LakeStore) -> Result<(ForgetWay, ForgetWay), Failure
 /// Whether `way` names the rebuild, saying `why` among its reasons.
 fn rebuilds(way: &ForgetWay, why: &str) -> bool {
     !way.scoped && way.why.iter().any(|w| w.contains(why))
+}
+
+/// Take crm's first delivery of `p1` back by the preflight's report: the
+/// preflight's answer and the act's.
+async fn take_back(store: &dyn LakeStore) -> Result<(RemoveReport, RemoveReport), Failure> {
+    let l = Lake::of(store);
+    declared(&l).await?;
+    let row =
+        |key: &str, name: &str| source_record("person", key, json!({"id": key, "name": name}));
+    delivered_as(&l, "crm", "crm-1", row("p1", "Ada")).await?;
+    delivered_as(&l, "erp", "e1", row("p2", "Bob")).await?;
+    let (crm, sel) = (SourceId::from("crm"), Selection::Delivery("crm-1".into()));
+    let asked = store.remove_values_preflight(&crm, &sel).await;
+    let asked = asked.must("the preflight")?;
+    let done = store.remove_values(&crm, &sel, false, Some(&asked.report_id));
+    let done = done.await.must("removing crm's first delivery")?;
+    Ok((asked, done))
+}
+
+async fn a_removal_names_the_way_its_preflight_planned_and_its_act_took(
+    store: Store,
+    given: Given,
+) -> Held {
+    let lake = store.lake().clone();
+    let (ka, kb) = (Arc::new(Keys::default()), Arc::new(Keys::default()));
+    let forced = Limits {
+        forget_rebuild: true,
+        ..limits()
+    };
+    let rebuilt = (given.relimit)(store, with(&ka), forced).await;
+    let rebuilt = rebuilt.map_err(opened("lake"))?;
+    let scoped = (given.twin)(lake, with(&kb))
+        .await
+        .map_err(opened("twin"))?;
+    let (asked, done) = take_back(scoped.as_ref()).await?;
+    ensure!(
+        asked.way.scoped
+            && done.way.scoped
+            && asked.way.records == 1
+            && asked.way.why.is_empty()
+            && asked.expected_ms >= asked.way.scoped_ms,
+        "the preflight and the act name the scoped refold of the one record taken, and the \
+         preflight's time counts it: {asked:?}, {done:?}"
+    );
+    let mut old = json!(done);
+    old.as_object_mut().and_then(|o| o.remove("way"));
+    let old: RemoveReport = serde_json::from_value(old)
+        .map_err(|e| Failure::new(format!("a report without `way` does not read: {e}")))?;
+    ensure!(
+        old.way == ForgetWay::default() && old.events == done.events,
+        "a report written without `way` reads: {old:?}"
+    );
+    let (asked, done) = take_back(rebuilt.as_ref()).await?;
+    let host = "limits.forget_rebuild";
+    ensure!(
+        rebuilds(&asked.way, host)
+            && rebuilds(&done.way, host)
+            && asked.expected_ms >= asked.way.rebuild_ms,
+        "with `limits.forget_rebuild` the preflight and the act name the rebuild the host asks \
+         for: {asked:?}, {done:?}"
+    );
+    let grant = json!({"default": "write", "types": {"order": {"default": "none"}}});
+    let hidden = super::only::holder(rebuilt.as_ref(), "hidden", grant);
+    let (l, erp) = (Lake::of(rebuilt.as_ref()), SourceId::from("erp"));
+    let sel = Selection::Delivery("e1".into());
+    let got = l.cat.remove_values_preflight(&hidden, &erp, &sel).await;
+    let got = got.must("`hidden` asking the preflight")?;
+    ensure!(
+        !got.way.scoped && got.way.why.is_empty(),
+        "one not shown a type is told the way, and no reason, which may name it: {got:?}"
+    );
+    Ok(())
 }
 
 const KEYS: [&str; 5] = ["p1", "p2", "p3", "p4", "p5"];
