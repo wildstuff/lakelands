@@ -1359,6 +1359,14 @@ impl Batch {
         })
     }
 
+    /// The records' entries it took no call from and leaves owed.
+    fn uncalled(&self) -> impl Iterator<Item = Aside> + '_ {
+        let called: BTreeSet<usize> = self.calls.iter().map(|(t, _, _)| *t).collect();
+        (self.took.iter().enumerate())
+            .filter(move |(t, took)| !took.done && !called.contains(t))
+            .filter_map(|(_, took)| aside_of(&took.read))
+    }
+
     /// Whether no call joins it any more.
     fn full(&self) -> bool {
         (self.calls.first())
@@ -1609,13 +1617,34 @@ fn owe_waiting(lake: &Turn<'_>) -> Result<BTreeSet<Position>> {
 /// the lake's head read once nothing of it is left, whoever recorded the
 /// computed fields; `None` when it owed nothing.
 pub(crate) async fn settle(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Result<Option<Position>> {
+    wait(lake, own, false).await
+}
+
+/// [`settle`], or with `functions` the same wait for function calls alone:
+/// an embedding of a record's entry is left out of the batches and stays
+/// owed, and an entry a batch found no call in is set aside, so the wait
+/// ends once no entry of the write holds a function call a bound backing
+/// makes. It reads the write's own entries and no orphan's.
+async fn wait(
+    lake: &Arc<Lake>,
+    own: &BTreeSet<Position>,
+    functions: bool,
+) -> Result<Option<Position>> {
     if own.is_empty() {
         return Ok(None);
     }
     let _waits = Waits::new(lake, own);
+    let mut aside = Arc::new(BTreeSet::new());
     loop {
         let _lane = lake.calls.lock().await;
-        if let Some(batch) = take(lake, Whose::Mine(own.clone())).await? {
+        let whose = match functions {
+            true => Whose::Functions(own.clone(), aside.clone()),
+            false => Whose::Mine(own.clone()),
+        };
+        if let Some(batch) = take(lake, whose).await? {
+            if functions {
+                Arc::make_mut(&mut aside).extend(batch.uncalled());
+            }
             let refused = make(lake, batch, BTreeSet::new()).await?;
             if let Some((_, e)) = refused.into_iter().find(|(c, _)| own.contains(c)) {
                 return Err(e);
@@ -1625,10 +1654,65 @@ pub(crate) async fn settle(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Result
         // The write's own calls are recorded, and visible from this head.
         // The orphans' batch is the drain's: its failure is not the write's.
         let head = lake.head();
-        if let Ok(Some(batch)) = take(lake, Whose::Orphans).await {
+        if !functions && let Ok(Some(batch)) = take(lake, Whose::Orphans).await {
             let _ = make(lake, batch, BTreeSet::new()).await;
         }
         return Ok(Some(head));
+    }
+}
+
+/// What a write that hands no verb out waits for before it answers, of what
+/// it owes.
+#[derive(Clone, Copy)]
+pub(crate) enum Awaited {
+    /// Every call.
+    All,
+    /// The function calls (`defer_embeddings`).
+    Functions,
+    /// None (`defer_computed_fields`, which holds where both are set).
+    Nothing,
+}
+
+impl Awaited {
+    /// What a write made with these two options waits for.
+    pub(crate) fn of(defer_computed_fields: bool, defer_embeddings: bool) -> Awaited {
+        match (defer_computed_fields, defer_embeddings) {
+            (true, _) => Awaited::Nothing,
+            (false, true) => Awaited::Functions,
+            (false, false) => Awaited::All,
+        }
+    }
+}
+
+/// [`settle_after`] for the part of `own` the write waits for; a task of the
+/// lake's own makes the rest ([`apart`]), also where the wait failed.
+pub(crate) async fn awaited(
+    lake: &Arc<Lake>,
+    own: BTreeSet<Position>,
+    what: Awaited,
+) -> Result<Option<Position>> {
+    match what {
+        Awaited::All => settle_after(lake, &own).await,
+        Awaited::Functions => {
+            let waited = answered_as_itself(wait(lake, &own, true).await);
+            apart(lake, own);
+            waited
+        }
+        Awaited::Nothing => {
+            apart(lake, own);
+            Ok(None)
+        }
+    }
+}
+
+/// An entry a wait for function calls sets aside: its cause, the event that
+/// left it owed, and its record.
+type Aside = (Position, Position, TypeName, RecordKey);
+
+fn aside_of(o: &Owed) -> Option<Aside> {
+    match &o.of {
+        Of::Record(key) => Some((o.cause, o.by.at, o.ty.clone(), key.clone())),
+        Of::Sweep { .. } => None,
     }
 }
 
@@ -1637,6 +1721,9 @@ pub(crate) async fn settle(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Result
 enum Whose {
     /// A write's: the entries of its causes.
     Mine(BTreeSet<Position>),
+    /// A write's that waits for its function calls alone: the entries of its
+    /// causes but those set aside, and no other.
+    Functions(BTreeSet<Position>, Arc<BTreeSet<Aside>>),
     /// The orphans: the entries no write waits for any more.
     Orphans,
 }
@@ -1644,7 +1731,7 @@ enum Whose {
 impl Whose {
     /// Whether the entry of `cause` is this write's own.
     fn owns(&self, cause: &Position) -> bool {
-        matches!(self, Whose::Mine(own) if own.contains(cause))
+        matches!(self, Whose::Mine(own) | Whose::Functions(own, _) if own.contains(cause))
     }
 }
 
@@ -1690,7 +1777,13 @@ pub(crate) async fn settle_after(
     lake: &Arc<Lake>,
     own: &BTreeSet<Position>,
 ) -> Result<Option<Position>> {
-    match settle(lake, own).await {
+    answered_as_itself(settle(lake, own).await)
+}
+
+/// A wait's outcome as the write is answered: a key refusal alone is its
+/// failure ([`settle_after`]).
+fn answered_as_itself(waited: Result<Option<Position>>) -> Result<Option<Position>> {
+    match waited {
         Err(e) if refused_key(&e) => Err(e),
         last => Ok(last.unwrap_or(None)),
     }
@@ -1729,7 +1822,13 @@ async fn take(lake: &Arc<Lake>, whose: Whose) -> Result<Option<Batch>> {
                 let (n, call) = due.fold((0, false), |(n, f), (d, _)| {
                     (n + 1, f || matches!(d.call, Call::Function { .. }))
                 });
-                calls += if call { EMBED_BATCH } else { n };
+                // A wait for functions leaves a record's embeddings out:
+                // its page counts as one, so a job reads a batch of pages.
+                calls += match (call, &whose) {
+                    (true, _) => EMBED_BATCH,
+                    (false, Whose::Functions(..)) => 1,
+                    (false, _) => n,
+                };
             }
             pages.push((at, read, rows));
             if calls >= EMBED_BATCH {
@@ -1780,6 +1879,14 @@ async fn take(lake: &Arc<Lake>, whose: Whose) -> Result<Option<Batch>> {
                 if asks && !bound(lake, &d.call) {
                     continue;
                 }
+                // Left owed for the drain after the answer.
+                if matches!(mine, Whose::Functions(..))
+                    && matches!(read.of, Of::Record(_))
+                    && function.is_none()
+                {
+                    whole = false;
+                    continue;
+                }
                 match batch.fits(&d) {
                     true => batch.calls.push((t, d, recorded)),
                     false => whole = false,
@@ -1813,11 +1920,14 @@ async fn take(lake: &Arc<Lake>, whose: Whose) -> Result<Option<Batch>> {
 #[allow(clippy::type_complexity)]
 fn listed(lake: &Turn<'_>, whose: &Whose) -> Option<(Vec<(usize, Owed)>, BTreeSet<String>)> {
     let waited = match whose {
-        Whose::Mine(_) => BTreeMap::new(),
+        Whose::Mine(_) | Whose::Functions(..) => BTreeMap::new(),
         Whose::Orphans => lock(&lake.waiting).clone(),
     };
     let ours = |o: &Owed| match whose {
         Whose::Mine(own) => own.contains(&o.cause),
+        Whose::Functions(own, aside) => {
+            own.contains(&o.cause) && !aside_of(o).is_some_and(|a| aside.contains(&a))
+        }
         Whose::Orphans => !waited.contains_key(&o.cause),
     };
     let w = lake.writer();
@@ -1825,7 +1935,10 @@ fn listed(lake: &Turn<'_>, whose: &Whose) -> Option<(Vec<(usize, Owed)>, BTreeSe
         return None;
     }
     let all = w.owed.iter().cloned().enumerate();
-    let (mine, rest): (Vec<_>, Vec<_>) = all.partition(|(_, o)| ours(o));
+    let (mine, mut rest): (Vec<_>, Vec<_>) = all.partition(|(_, o)| ours(o));
+    if matches!(whose, Whose::Functions(..)) {
+        rest.clear();
+    }
     let risky = (w.ontology.functions.iter())
         .filter(|(_, f)| !f.decl.risk.is_low())
         .map(|(name, _)| name.clone())

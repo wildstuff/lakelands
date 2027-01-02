@@ -39,6 +39,7 @@ use lakelands_api::{
 use lakelands_api::error::{Case, Exchange, Remote, Seam, Situation};
 use lakelands_core::{engines, feed};
 
+use crate::backed::Awaited;
 use crate::batch::Asked;
 use crate::exec::{self, Turn};
 use crate::ingest;
@@ -479,7 +480,8 @@ impl Doors {
         opts: WriteOpts,
     ) -> Result<Outcome> {
         let asked = crate::build::asked(&write);
-        let by = (MadeDue::Call { keyed: false }, opts.defer_computed_fields);
+        let awaited = Awaited::of(opts.defer_computed_fields, opts.defer_embeddings);
+        let by = (MadeDue::Call { keyed: false }, awaited);
         let (doors, who) = (self.beside(), who.clone());
         let task = tokio::spawn(async move {
             let (outcome, own) = doors
@@ -657,7 +659,7 @@ impl Doors {
     pub(crate) async fn records(&self, writes: Vec<Asked>) -> Vec<Result<Outcome>> {
         let (mut jobs, mut asked) = (Vec::new(), Vec::new());
         for (context, who, write, opts) in writes {
-            let defer = opts.defer_computed_fields;
+            let defer = Awaited::of(opts.defer_computed_fields, opts.defer_embeddings);
             // A setting that asks for an index: built beside the writer
             // once it is appended, and the door answers when it is whole.
             let build = crate::build::asked(&write);
@@ -703,7 +705,7 @@ impl Doors {
         &self,
         who: &Principal,
         (outcome, own): (Outcome, BTreeSet<Position>),
-        (build, defer): (Option<(TypeName, crate::build::Kind)>, bool),
+        (build, defer): (Option<(TypeName, crate::build::Kind)>, Awaited),
     ) -> Result<Outcome> {
         if let Some((ty, kind)) = build
             && let Err(e) = crate::build::finish(&self.lake, &ty, kind).await
@@ -737,24 +739,19 @@ impl Doors {
     /// only after a drain that did not fail: after one that did, the
     /// writer may be behind and the executor's answer could not be
     /// recorded, so nothing is handed and [`writes::not_handed`] answers.
-    /// With `defer` (`defer_computed_fields`), a write that hands nothing
-    /// out waits for none of its calls: a task of the lake's own makes them
-    /// ([`crate::backed::apart`]). One that hands a verb out waits as
-    /// without it.
+    /// A write that hands nothing out waits for what `what` says
+    /// ([`crate::backed::awaited`]). One that hands a verb out waits for all.
     async fn handed(
         &self,
         who: &Principal,
-        ((mut outcome, external), mut own): ((Outcome, Option<External>), BTreeSet<Position>),
-        (by, defer): (MadeDue, bool),
+        ((mut outcome, external), own): ((Outcome, Option<External>), BTreeSet<Position>),
+        (by, what): (MadeDue, Awaited),
     ) -> Result<Outcome> {
-        if defer && external.is_none() {
-            crate::backed::apart(&self.lake, std::mem::take(&mut own));
-        }
         let at = outcome.position();
         let last = match &external {
             Some(_) => (crate::backed::settle(&self.lake, &own).await)
                 .map_err(|e| writes::not_handed(e, true, by))?,
-            None => crate::backed::settle_after(&self.lake, &own).await?,
+            None => crate::backed::awaited(&self.lake, own, what).await?,
         };
         if let Outcome::Applied {
             position, set_off, ..
@@ -789,7 +786,7 @@ impl Doors {
     /// from before the write, and lets it go after a write that hands no
     /// verb out ([`Self::beside`]); one that does keeps it until the answer,
     /// which no open can make again, is recorded.
-    async fn detached<F>(&self, who: &Principal, by: (MadeDue, bool), f: F) -> Result<Outcome>
+    async fn detached<F>(&self, who: &Principal, by: (MadeDue, Awaited), f: F) -> Result<Outcome>
     where
         F: FnOnce(&Call<'_>) -> Result<(Outcome, Option<External>)> + Send + 'static,
     {
@@ -813,7 +810,8 @@ impl Doors {
         F: FnOnce(&Call<'_>) -> Result<Outcome> + Send + 'static,
     {
         let by = MadeDue::Call { keyed: false };
-        self.detached(who, (by, defer), |c| Ok((f(c)?, None))).await
+        let what = Awaited::of(defer, false);
+        self.detached(who, (by, what), |c| Ok((f(c)?, None))).await
     }
 
     /// Hand an external verb to its executor and record the answer; the
@@ -1214,7 +1212,7 @@ impl Catalog for Doors {
         let by = MadeDue::Call {
             keyed: opts.idempotency_key.is_some(),
         };
-        let defer = opts.defer_computed_fields;
+        let defer = Awaited::of(opts.defer_computed_fields, opts.defer_embeddings);
         let call = move |c: &Call<'_>| c.call(&verb, key.as_ref(), payload, opts);
         self.detached(who, (by, defer), call).await
     }
@@ -1333,7 +1331,8 @@ impl Catalog for Doors {
     async fn accept(&self, who: &Principal, proposal: &ProposalId) -> Result<Outcome> {
         let (p, asked) = (proposal.clone(), who.clone());
         let accept = move |c: &Call<'_>| c.accept(&p, &asked, None);
-        self.detached(who, (MadeDue::Accepted, false), accept).await
+        self.detached(who, (MadeDue::Accepted, Awaited::All), accept)
+            .await
     }
 
     async fn accept_many(&self, who: &Principal, proposals: &[ProposalId]) -> Result<Vec<Outcome>> {
@@ -1347,7 +1346,7 @@ impl Catalog for Doors {
             let mut outcomes = Vec::with_capacity(accepted.len());
             for (outcome, at) in accepted {
                 let own = own.range(at).copied().collect();
-                let by = (MadeDue::Accepted, false);
+                let by = (MadeDue::Accepted, Awaited::All);
                 outcomes.push(doors.handed(&who, ((outcome, None), own), by).await?);
             }
             Ok(outcomes)
@@ -1363,7 +1362,8 @@ impl Catalog for Doors {
     ) -> Result<Outcome> {
         let (p, asked, id) = (proposal.clone(), who.clone(), plan_id.to_owned());
         let accept = move |c: &Call<'_>| c.accept(&p, &asked, Some(&id));
-        self.detached(who, (MadeDue::Accepted, false), accept).await
+        self.detached(who, (MadeDue::Accepted, Awaited::All), accept)
+            .await
     }
 
     async fn reject(

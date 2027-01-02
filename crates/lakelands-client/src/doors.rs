@@ -293,8 +293,9 @@ pub(crate) fn members<T: serde::Serialize>(v: &T, less: &[&str]) -> Value {
 /// `If-None-Match: *`; every other write names the version it expects.
 /// An idempotency key a header cannot carry (a line break, say) is
 /// refused before anything is sent: sent without it, a retry could apply
-/// twice. `defer_computed_fields` has no header and is not sent: the
-/// write waits for its computed fields, as the option allows.
+/// twice. `defer_computed_fields` and `defer_embeddings` have no header
+/// and are not sent: the write waits for its computed fields, as the
+/// options allow.
 /// `admit_breaches` is sent: dropped, a write that asked would be refused
 /// for a rule it asked to pass.
 fn write_headers(mut call: Call, opts: &WriteOpts, put: bool) -> Result<Call> {

@@ -47,6 +47,16 @@ pub struct WriteOpts {
     /// (`docs/decisions/022-functions-are-declarations.md`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub defer_computed_fields: bool,
+    /// Answer before the write's embeddings alone: the calls of backed
+    /// functions are made and recorded first, as without it, and each
+    /// embedding stays owed, made after as with
+    /// [`Self::defer_computed_fields`]. A function that reads an embedding
+    /// is due once that is recorded, so its field is filled after too.
+    /// With both set, `defer_computed_fields` alone applies, and a call
+    /// that hands an external verb out, or a write through a network
+    /// door, waits as without either. Off by default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub defer_embeddings: bool,
     /// Write the record even where it breaks a constraint declared
     /// `at_ingest: admit`, and name each one broken in
     /// [`Outcome::Applied::breaches`]. Off by default, and
@@ -150,6 +160,11 @@ pub struct IngestOpts {
     /// window's records feed are filled after it (022, 135).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub defer_computed_fields: bool,
+    /// The call answers once the window's calls of backed functions are
+    /// recorded, before its embeddings, as
+    /// [`WriteOpts::defer_embeddings`] says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub defer_embeddings: bool,
 }
 
 /// What a write did. A writer never has to know in advance whether its

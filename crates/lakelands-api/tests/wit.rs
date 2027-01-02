@@ -590,6 +590,7 @@ fn write_opts() -> WriteOpts {
         expected_version: Some(Version(1)),
         idempotency_key: Some("i".into()),
         defer_computed_fields: true,
+        defer_embeddings: false,
         admit_breaches: true,
         by: None,
     }
@@ -1448,6 +1449,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 conflicts_refuse_whole: false,
                 window: None,
                 defer_computed_fields: false,
+                defer_embeddings: false,
             }),
         ),
         // The `applied` record is the variant's members beside its tag.

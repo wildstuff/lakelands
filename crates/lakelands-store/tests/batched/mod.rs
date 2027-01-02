@@ -312,6 +312,7 @@ impl Writes {
             expected_version,
             idempotency_key,
             defer_computed_fields: false,
+            defer_embeddings: false,
             admit_breaches: false,
             by: None,
         };
@@ -352,6 +353,7 @@ impl Writes {
                         expected_version: None,
                         idempotency_key,
                         defer_computed_fields: false,
+                        defer_embeddings: false,
                         admit_breaches: false,
                         by: None,
                     };
@@ -726,6 +728,7 @@ pub fn refused(lake: &str, key: &str) -> Asked {
         expected_version: Some(Version(7)),
         idempotency_key: None,
         defer_computed_fields: false,
+        defer_embeddings: false,
         admit_breaches: false,
         by: None,
     };
@@ -738,6 +741,7 @@ pub fn keyed((ctx, who, write, _): Asked, key: &str) -> Asked {
         expected_version: None,
         idempotency_key: Some(IdempotencyKey::from(key)),
         defer_computed_fields: false,
+        defer_embeddings: false,
         admit_breaches: false,
         by: None,
     };

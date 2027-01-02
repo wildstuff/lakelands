@@ -56,6 +56,7 @@ use lakelands_api::{
 };
 use lakelands_core::sight::{Door, Sight};
 
+use crate::backed::Awaited;
 use crate::exec::{self, Turn};
 use crate::lake::{Lake, Reads, Writer};
 use crate::log::{self, Draft};
@@ -1443,11 +1444,10 @@ async fn landed(
     // The calls the window made due are made before it answers, so its
     // position is one the filled fields are visible from. With
     // `defer_computed_fields` a task of the lake's own makes them, and the
-    // window answers at its append (135).
-    if opts.defer_computed_fields {
-        crate::backed::apart(lake, std::mem::take(&mut own));
-    }
-    let settled = crate::backed::settle_after(lake, &own).await;
+    // window answers at its append; with `defer_embeddings` it makes the
+    // embeddings alone (135).
+    let what = Awaited::of(opts.defer_computed_fields, opts.defer_embeddings);
+    let settled = crate::backed::awaited(lake, std::mem::take(&mut own), what).await;
     if let Some(last) = settled.inspect_err(|_| *after = Some(c.position))? {
         c.position = c.position.max(last);
     }

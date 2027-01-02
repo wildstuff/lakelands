@@ -954,6 +954,9 @@ interface types {
         /// Answer once the write is folded; its computed fields are
         /// made after, by the lake.
         defer-computed-fields: bool,
+        /// Answer once its calls of backed functions are recorded; its
+        /// embeddings are made after, by the lake.
+        defer-embeddings: bool,
         /// Write a record that breaks a constraint declared to admit at
         /// ingest, and name it in `breaches`. The grant `admit-breaches`
         /// is needed to ask.

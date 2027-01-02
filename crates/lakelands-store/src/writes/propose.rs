@@ -1507,6 +1507,7 @@ fn recorded(opts: WriteOpts) -> WriteOpts {
         expected_version,
         idempotency_key,
         defer_computed_fields: _,
+        defer_embeddings: _,
         admit_breaches: _,
         by,
     } = opts;
@@ -1514,6 +1515,7 @@ fn recorded(opts: WriteOpts) -> WriteOpts {
         expected_version,
         idempotency_key,
         defer_computed_fields: false,
+        defer_embeddings: false,
         admit_breaches: false,
         by,
     }
