@@ -861,6 +861,39 @@ pub fn mark_pairs(state: &mut SeriesState, named: Vec<SeriesPair>) -> Vec<FieldN
     gone
 }
 
+/// The pair whose rows the derived field `field` holds; none of any other
+/// field.
+pub fn series_pair(field: &FieldName) -> Option<SeriesPair> {
+    let (order, series) = lakelands_api::seam::split_series_field(field.as_str())?;
+    Some(SeriesPair {
+        series: FieldName::from(series),
+        order: FieldName::from(order),
+    })
+}
+
+/// The `Start` of `pair`'s build: a pair neither kept nor building starts
+/// one, under the next count.
+pub fn series_start(state: &mut SeriesState, pair: SeriesPair) {
+    if !state.kept.contains(&pair) && !state.building.contains(&pair) {
+        state.building.push(pair);
+        state.started += 1;
+    }
+}
+
+/// The `Keep` of `pair`, which is building: it is kept from here on.
+pub fn series_keep(state: &mut SeriesState, pair: &SeriesPair) {
+    state.building.retain(|p| p != pair);
+    if !state.kept.contains(pair) {
+        state.kept.push(pair.clone());
+    }
+}
+
+/// Take `pair` out of `state`, whole: the last step of its take-back.
+pub fn series_gone(state: &mut SeriesState, pair: &SeriesPair) {
+    state.kept.retain(|p| p != pair);
+    state.building.retain(|p| p != pair);
+}
+
 /// The derived field names a type's series pairs keep their rows under,
 /// those being built too: `<order>\u{1F}<series>`.
 pub fn series_fields(state: &SeriesState) -> Vec<FieldName> {
@@ -1309,9 +1342,7 @@ pub fn order_fields(
     chosen: &Chosen,
     building: bool,
 ) -> Vec<FieldName> {
-    let held = |f: &&FieldName| {
-        (decl.fields.iter()).any(|d| d.name == **f && lakelands_api::seam::sortable(&d.ty.kind))
-    };
+    let held = |f: &&FieldName| holds_sortable(decl, f);
     let chosen_building = chosen.building.iter().filter(|_| building);
     let mut chosen_rows: Vec<FieldName> = chosen
         .kept
@@ -1391,6 +1422,63 @@ pub fn chosen_after(chosen: &mut Chosen, step: &Choose) -> bool {
         Choose::Fill { field, .. } => building.contains(field) || setting.contains(field),
         _ => false,
     }
+}
+
+/// Whether `decl` holds `f` with a kind the order index keeps.
+fn holds_sortable(decl: &TypeDecl, f: &FieldName) -> bool {
+    (decl.fields.iter()).any(|d| d.name == *f && lakelands_api::seam::sortable(&d.ty.kind))
+}
+
+/// The field a step of choosing names.
+pub fn chosen_field(step: &Choose) -> &FieldName {
+    match step {
+        Choose::Start(f) | Choose::Keep(f) => f,
+        Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => field,
+    }
+}
+
+/// Whether a step of choosing is refused before [`chosen_after`] takes it:
+/// a `Start` of a field `decl` holds with no sortable kind, and any step on
+/// a field the host's setting `named`, whose own build fills and keeps it
+/// while the setting has it building.
+pub fn choose_refused(
+    decl: &TypeDecl,
+    named: &[FieldName],
+    chosen: &Chosen,
+    step: &Choose,
+) -> bool {
+    let setting_build = matches!(
+        step,
+        Choose::Fill { field, .. } | Choose::Keep(field)
+            if chosen.setting_building.contains(field)
+    );
+    matches!(step, Choose::Start(f) if !holds_sortable(decl, f))
+        || (named.contains(chosen_field(step)) && !setting_build)
+}
+
+/// A host's setting names these fields: the lake's choice of them goes.
+pub fn take_named(chosen: &mut Chosen, named: &[FieldName]) {
+    chosen.kept.retain(|f| !named.contains(f));
+    chosen.building.retain(|f| !named.contains(f));
+    chosen.dropping.retain(|f| !named.contains(f));
+}
+
+/// Take a live `sort_index` setting that names the fields `named` into
+/// `chosen`: they are the setting's to build, and of the fields `written`
+/// in the order index, one neither the setting nor the lake's choice holds
+/// is marked dropping.
+pub fn set_named(chosen: &mut Chosen, named: Vec<FieldName>, written: Vec<FieldName>) {
+    take_named(chosen, &named);
+    let mut dropping = std::mem::take(&mut chosen.dropping);
+    for f in written {
+        if !dropping.contains(&f) {
+            dropping.push(f);
+        }
+    }
+    dropping
+        .retain(|f| !named.contains(f) && !chosen.kept.contains(f) && !chosen.building.contains(f));
+    chosen.dropping = dropping;
+    chosen.setting_building = named;
 }
 
 /// The meta row by which an engine that keeps `ty`'s order index in

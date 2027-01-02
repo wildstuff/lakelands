@@ -367,14 +367,6 @@ type RecordRows = Vec<(FieldName, Vec<u8>)>;
 /// One field's rows of the order index: sort key, then record key.
 pub(crate) type SortedRows = BTreeSet<(Vec<u8>, RecordKey)>;
 
-/// The field a step of choosing names.
-fn chosen_field(step: &Choose) -> Option<&FieldName> {
-    match step {
-        Choose::Start(f) | Choose::Keep(f) => Some(f),
-        Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => Some(field),
-    }
-}
-
 impl Projection {
     /// The ids of the bases a record's state names.
     fn named_bases(&self) -> BTreeSet<i64> {
@@ -485,9 +477,7 @@ impl Projection {
                 continue;
             }
             if let Some(chosen) = self.chosen.get_mut(ty) {
-                chosen.kept.retain(|f| !named.contains(f));
-                chosen.building.retain(|f| !named.contains(f));
-                chosen.dropping.retain(|f| !named.contains(f));
+                engines::take_named(chosen, &named);
                 if *chosen == Chosen::default() {
                     self.chosen.remove(ty);
                 }
@@ -563,20 +553,8 @@ impl Projection {
             for name in lakelands_core::engines::ordered_names(&ty) {
                 let named = self.named_fields(&name);
                 let mut chosen = self.chosen.get(&name).cloned().unwrap_or_default();
-                chosen.kept.retain(|f| !named.contains(f));
-                chosen.building.retain(|f| !named.contains(f));
-                let mut dropping = std::mem::take(&mut chosen.dropping);
                 let was = was_named.get(&name).cloned().unwrap_or_default();
-                for f in was {
-                    if !named.contains(&f) && !dropping.contains(&f) {
-                        dropping.push(f);
-                    }
-                }
-                dropping.retain(|f| {
-                    !named.contains(f) && !chosen.kept.contains(f) && !chosen.building.contains(f)
-                });
-                chosen.setting_building = named;
-                chosen.dropping = dropping;
+                engines::set_named(&mut chosen, named, was.into_iter().collect());
                 match chosen == Chosen::default() {
                     true => self.chosen.remove(&name),
                     false => self.chosen.insert(name, chosen),
@@ -780,11 +758,7 @@ impl Projection {
         step: &Choose,
         field: &FieldName,
     ) -> Option<RecordKey> {
-        let (order, series) = lakelands_api::seam::split_series_field(field.as_str())?;
-        let pair = SeriesPair {
-            series: FieldName::from(series),
-            order: FieldName::from(order),
-        };
+        let pair = engines::series_pair(field)?;
         let mut state = self.series_state(ty);
         // A build fills and keeps a pair only while it is `building`: a
         // setting put back beside the writer takes the pair back, whole, in
@@ -792,10 +766,7 @@ impl Projection {
         let building = state.building.contains(&pair);
         match step {
             Choose::Start(_) => {
-                if !state.kept.contains(&pair) && !state.building.contains(&pair) {
-                    state.building.push(pair.clone());
-                    state.started += 1;
-                }
+                engines::series_start(&mut state, pair);
                 self.set_series(ty, &state);
                 None
             }
@@ -809,10 +780,7 @@ impl Projection {
             }
             Choose::Keep(_) => {
                 if building {
-                    state.building.retain(|p| p != &pair);
-                    if !state.kept.contains(&pair) {
-                        state.kept.push(pair.clone());
-                    }
+                    engines::series_keep(&mut state, &pair);
                     self.set_series(ty, &state);
                 }
                 None
@@ -822,8 +790,7 @@ impl Projection {
             Choose::DropChunk { after, limit, .. } => {
                 let last = self.clear_series_rows(ty, field, after.as_ref(), *limit as usize);
                 if last.is_none() {
-                    state.kept.retain(|p| p != &pair);
-                    state.building.retain(|p| p != &pair);
+                    engines::series_gone(&mut state, &pair);
                     self.set_series(ty, &state);
                 }
                 last
@@ -864,7 +831,8 @@ impl Projection {
         // A series pair's derived field is kept in the type's `series.`
         // state, not in `Chosen`: its own road fills it from the pair
         // (097 §The series index).
-        if let Some(field) = chosen_field(step).filter(|f| engines::is_series_field(f)) {
+        let field = engines::chosen_field(step);
+        if engines::is_series_field(field) {
             return self.choose_series(ty, step, field);
         }
         // A kept name is built as the view it keeps; a field a host's
@@ -878,27 +846,11 @@ impl Projection {
         if kept.is_none() && declared.view.is_some() {
             return None;
         }
-        let sortable = |f: &FieldName| {
-            (declared.fields.iter())
-                .any(|d| d.name == *f && lakelands_api::seam::sortable(&d.ty.kind))
-        };
         let mut chosen = self.chosen.get(ty).cloned().unwrap_or_default();
         // A field a host's setting names is the setting's own build's: no
         // step of the lake's touches it. Every other field shares the road.
         let named = self.named_fields(ty);
-        let setting_build = matches!(
-            step,
-            Choose::Fill { field, .. } | Choose::Keep(field)
-                if chosen.setting_building.contains(field)
-        );
-        let names_field = match step {
-            Choose::Start(f) | Choose::Keep(f) => named.contains(f),
-            Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => named.contains(field),
-        };
-        if names_field && !setting_build {
-            return None;
-        }
-        if matches!(step, Choose::Start(f) if !sortable(f))
+        if engines::choose_refused(declared, &named, &chosen, step)
             || !lakelands_core::engines::chosen_after(&mut chosen, step)
         {
             return None;

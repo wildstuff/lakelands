@@ -17,8 +17,9 @@ does not see it.
 `serde_json::Value` implements `Deserializer`; its `deserialize_struct`
 refuses a value that is an array, and every value it reads is read
 through it — each member of a map, each element of a sequence, and the
-content of an externally tagged variant. `strict::from_value`,
-`strict::read` and `strict::read_slice` are the entry points beside it.
+content of an externally tagged variant. `strict::from_value` and
+`strict::read` are the entry points beside it; `strict::read_slice` is
+deprecated, being `strict::read` of a `Vec`.
 
 It cannot see everything. Serde reads a value from a buffer of its own,
 and the reader over the door's value is never asked, in three cases: the

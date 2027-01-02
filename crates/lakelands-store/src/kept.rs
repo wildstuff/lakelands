@@ -771,7 +771,39 @@ fn group<'g>(
     Ok(groups.get_mut(key).expect("the group was put"))
 }
 
+/// The order entries of `view` end as a whole, whatever their number: a
+/// seek in the transaction reads only those put after.
+fn end_entries(at: &At<'_>, staged: &mut Staged, view: &TypeName) -> Result<()> {
+    let name = order_name(view);
+    at.end_order(&name)?;
+    let ended = Orders {
+        ended: true,
+        ..Orders::default()
+    };
+    let was = staged.orders.insert(name.clone(), ended);
+    if let Some(undo) = &mut staged.undo {
+        undo.0.push(Undone::Orders(name, was));
+    }
+    Ok(())
+}
+
 impl Work {
+    /// A view without group fields has one group, which no source's record
+    /// makes: a make and a keep each make it here.
+    fn ungrouped(&mut self, at: &At<'_>, staged: &Staged) -> Result<()> {
+        if self.kept.view().group_by.is_empty() {
+            let all = RecordKey::from(lakelands_api::key::UNGROUPED);
+            let Work {
+                kept,
+                groups,
+                touched,
+                ..
+            } = self;
+            group((groups, touched), kept, (at, staged), &all, &Row::new())?;
+        }
+        Ok(())
+    }
+
     /// Whether a build of the view has not reached `r`, a record of the
     /// source `i`: a record whose key the build's cursor has not passed is
     /// the build's to fold, and nothing is counted for it here.
@@ -1254,18 +1286,7 @@ impl Views {
                 moved.insert((view.clone(), key));
             }
         }
-        // The entries end as a whole, whatever their number: a seek in the
-        // transaction reads only those put after.
-        let name = order_name(view);
-        at.end_order(&name)?;
-        let ended = Orders {
-            ended: true,
-            ..Orders::default()
-        };
-        let was = staged.orders.insert(name.clone(), ended);
-        if let Some(undo) = &mut staged.undo {
-            undo.0.push(Undone::Orders(name, was));
-        }
+        end_entries(at, staged, view)?;
         at.put_state(staged, view, &State::default(), position)
     }
 
@@ -1315,16 +1336,7 @@ impl Views {
             };
             staged.each(at.view, &ty, |r| work.note(at, staged, i, None, Some(&r)))?;
         }
-        if work.kept.view().group_by.is_empty() {
-            let all = RecordKey::from(lakelands_api::key::UNGROUPED);
-            let Work {
-                kept,
-                groups,
-                touched,
-                ..
-            } = work;
-            group((groups, touched), kept, (at, staged), &all, &Row::new())?;
-        }
+        work.ungrouped(at, staged)?;
         work.carried.clear();
         let state = work.state.clone();
         at.put_state(staged, &view, &state, position)?;
@@ -1922,18 +1934,8 @@ pub(crate) fn drop_chunk(
     };
     let rows = at.view.scan(&kept_name(view), &scan)?;
     let Some(last) = rows.last().map(|r| r.key.clone()) else {
-        // The last chunk: the entries end as a whole, whatever their
-        // number, and the mark goes.
-        let name = order_name(view);
-        at.end_order(&name)?;
-        let ended = Orders {
-            ended: true,
-            ..Orders::default()
-        };
-        let was = staged.orders.insert(name.clone(), ended);
-        if let Some(undo) = &mut staged.undo {
-            undo.0.push(Undone::Orders(name, was));
-        }
+        // The last chunk: the entries end, and the mark goes.
+        end_entries(at, staged, view)?;
         let state = State {
             building: state.building,
             // A build a setting set again started before the drop ended
@@ -1989,18 +1991,7 @@ pub(crate) fn keep(
     if work.state.building.take().is_none() {
         return Ok(false);
     }
-    // A view without group fields has one group, which no source's record
-    // makes: the fold makes it, as [`Views::make`] does.
-    if work.kept.view().group_by.is_empty() {
-        let all = RecordKey::from(lakelands_api::key::UNGROUPED);
-        let Work {
-            kept,
-            groups,
-            touched,
-            ..
-        } = work;
-        group((groups, touched), kept, (at, staged), &all, &Row::new())?;
-    }
+    work.ungrouped(at, staged)?;
     work.state.whole = true;
     work.state.tzdb = work.kept.zoned.then(|| zone::copy().to_owned());
     // The `Keep` is the state's own, put with the last part's groups: a
