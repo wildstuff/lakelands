@@ -31,6 +31,109 @@ check!(
     "027: a number becomes text in its canonical form, numeric text becomes the equal number, and a renamed field keeps its values"
 );
 
+check!(
+    WITH_VALUE_TYPES = a_preflight_judges_the_value_types_that_land_with_it,
+    "027, extended (lakelands#2416): `migrate_with` answers, and refuses in the same words, what declaring its value types and then `migrate` do, for a value type new to the lake and for a widened one, and appends nothing; with no value types it answers as `migrate`; a value type `apply_dry_run` refuses is refused with its error; the id of its report is promised to no `migrate_apply`: here, where they have landed, the report reads the same and no write reached the type, the old id is taken (099)"
+);
+
+fn status(one_of: &[&str]) -> ValueTypeDecl {
+    ValueTypeDecl {
+        one_of: one_of.iter().map(|v| (*v).into()).collect(),
+        ..value_type("status", StorageKind::Text)
+    }
+}
+
+/// A preflight as it compares: its report without the id, or its refusal.
+fn said(r: lakelands_api::Result<lakelands_api::Reply<MigrationReport>>) -> Value {
+    match r {
+        Ok(r) => {
+            let mut report = json!(r.data);
+            report["report_id"] = Value::Null;
+            report
+        }
+        Err(e) => json!(e.to_string()),
+    }
+}
+
+async fn a_preflight_judges_the_value_types_that_land_with_it(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let state = field("state", StorageKind::Text);
+    let typed = |name: &str, initial: Option<&str>| {
+        let mut f = field(name, StorageKind::Text);
+        f.ty.value_type = Some("status".into());
+        f.initial = initial.map(|v| json!(v));
+        f
+    };
+    l.declare(type_decl("bill", vec![state.clone()])).await?;
+    l.upsert("bill", "a", json!({"state": "lost"})).await?;
+
+    // A value type new to the lake, whose set the fill is outside.
+    let new = status(&["open", "paid"]);
+    let mut to = migration(type_decl(
+        "bill",
+        vec![state.clone(), typed("due", Some("lost"))],
+    ));
+    to.fill = vec!["due".into()];
+    let head = store.head().await.must("reading the head")?;
+    let early = l.cat.migrate_with(&l.own, vec![new.clone()], to.clone());
+    let early = said(early.await);
+    head_unmoved(store.as_ref(), head, "a preflight with a new value type").await?;
+    let unknown = said(l.cat.migrate(&l.own, to.clone()).await);
+    let none = said(l.cat.migrate_with(&l.own, vec![], to.clone()).await);
+    ensure!(none == unknown, "no value types: {none} for {unknown}");
+    let d = Declaration::ValueType(new);
+    l.declare_as(d, "declaring the value type").await?;
+    let late = said(l.cat.migrate(&l.own, to).await);
+    ensure!(early == late, "new value type: {early} for {late}");
+    ensure!(
+        late.to_string().contains("is not one of"),
+        "not judged: {late}"
+    );
+
+    // A value type refused is refused as `apply_dry_run` refuses it.
+    let tighter = status(&["open"]);
+    let as_is = migration(type_decl("bill", vec![state.clone()]));
+    let dry = l
+        .cat
+        .apply_dry_run(&l.own, vec![Declaration::ValueType(tighter.clone())]);
+    let dry = dry.await.must_fail("a tightening declared")?.to_string();
+    let told = said(l.cat.migrate_with(&l.own, vec![tighter], as_is).await);
+    ensure!(told == json!(dry), "a tightening: {told} for {dry}");
+
+    // A held set widened, and a fill only the widened set allows.
+    let wide = status(&["open", "paid", "late"]);
+    let fill = |v: &str| {
+        let mut m = migration(type_decl(
+            "bill",
+            vec![state.clone(), typed("due", Some(v))],
+        ));
+        m.fill = vec!["due".into()];
+        m
+    };
+    let head = store.head().await.must("reading the head")?;
+    let early = l
+        .cat
+        .migrate_with(&l.own, vec![wide.clone()], fill("late"))
+        .await;
+    head_unmoved(store.as_ref(), head, "a preflight with a widened set").await?;
+    let narrow = said(l.cat.migrate(&l.own, fill("late")).await);
+    ensure!(
+        narrow.to_string().contains("not one of"),
+        "widened already: {narrow}"
+    );
+    let id = early.as_ref().ok().map(|r| r.data.report_id.clone());
+    let early = said(early);
+    let d = Declaration::ValueType(wide);
+    l.declare_as(d, "widening the value type").await?;
+    let late = said(l.cat.migrate(&l.own, fill("late")).await);
+    ensure!(early == late, "widened set: {early} for {late}");
+    // Not promised: what the old id answers, shown.
+    let id = id.unwrap_or_default();
+    let old = l.cat.migrate_apply(&l.own, fill("late"), &id).await;
+    old.must("applying under the id made before the widening")?;
+    Ok(())
+}
+
 async fn memo(store: &dyn LakeStore) -> Result<TypeDecl, Failure> {
     let cat = doors(store);
     let ty = type_decl(

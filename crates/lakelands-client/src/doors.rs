@@ -21,7 +21,7 @@ use lakelands_api::expr::Condition;
 use lakelands_api::id::{
     Cursor, LakeId, ProposalId, RecordKey, RelationName, SourceId, TypeName, VerbName,
 };
-use lakelands_api::ontology::FieldDecl;
+use lakelands_api::ontology::{FieldDecl, ValueTypeDecl};
 use lakelands_api::principal::Principal;
 use lakelands_api::quarantine::{
     HostRefused, QuarantineClose, QuarantineFilter, QuarantineId, Quarantined, Quarantining,
@@ -637,6 +637,18 @@ impl Catalog for RemoteCatalog {
         migration: Migration,
     ) -> Result<Reply<MigrationReport>> {
         let call = Call::new(Method::POST, "schema/migrate".into()).json(&json!(migration));
+        self.go(who, call).await
+    }
+
+    async fn migrate_with(
+        &self,
+        who: &Principal,
+        value_types: Vec<ValueTypeDecl>,
+        migration: Migration,
+    ) -> Result<Reply<MigrationReport>> {
+        let mut body = json!(migration);
+        body["value_types"] = json!(value_types);
+        let call = Call::new(Method::POST, "schema/migrate".into()).json(&body);
         self.go(who, call).await
     }
 

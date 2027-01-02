@@ -609,6 +609,7 @@ pub const ALL: &[Check] = &[
     migrate::FILLED,
     migrate::FILL_IN_FORCE,
     migrate::CONVERSIONS_AND_RENAMES,
+    migrate::WITH_VALUE_TYPES,
     made_of::SHOWN_WITH_WHAT_IT_IS_MADE_OF,
     made_of::KEPT_AT_EVERY_DOOR,
     made_of::SECRET_OR_NAMED,

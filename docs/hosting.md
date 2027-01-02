@@ -1673,6 +1673,12 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   discards values; a host that asks "is anything lost?" sums the counts
   (`MigrationReport::discards()` in Rust). See
   `docs/decisions/027-shape-changes-are-declared-or-migrated.md`.
+- **A migration and the value types it needs are preflighted together.**
+  `Catalog::migrate_with(who, value_types, migration)` (REST
+  `schema/migrate` with `value_types` beside `to`) answers as if they had
+  been declared, and appends nothing. To apply, declare them, ask
+  `migrate` again and apply under that id. A host that implements
+  `Catalog` itself adds the method.
 - **A migration may rename a relation, and the relation keeps its
   edges.** `relation_renames` pairs an old name with a new one; links
   carried by link records move to the link type of the new name, and a

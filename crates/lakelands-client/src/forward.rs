@@ -44,7 +44,7 @@ use lakelands_api::expr::Condition;
 use lakelands_api::id::{LakeId, Position, ProposalId, RecordKey, RelationName, SourceId};
 use lakelands_api::id::{TypeName, VerbName, Version};
 use lakelands_api::location::{EngineConfig, Limits, Location};
-use lakelands_api::ontology::FieldDecl;
+use lakelands_api::ontology::{FieldDecl, ValueTypeDecl};
 use lakelands_api::principal::Principal;
 use lakelands_api::quarantine::{
     HostRefused, QuarantineClose, QuarantineFilter, QuarantineId, Quarantined, Quarantining,
@@ -520,6 +520,15 @@ impl Catalog for ForwardingCatalog {
         migration: Migration,
     ) -> Result<Reply<MigrationReport>> {
         forward!(self, c => c.migrate(who, migration); migration)
+    }
+
+    async fn migrate_with(
+        &self,
+        who: &Principal,
+        value_types: Vec<ValueTypeDecl>,
+        migration: Migration,
+    ) -> Result<Reply<MigrationReport>> {
+        forward!(self, c => c.migrate_with(who, value_types, migration); value_types, migration)
     }
 
     async fn migrate_apply(

@@ -910,6 +910,8 @@ pub(crate) async fn run(
                 to: Option<TypeDecl>,
                 #[serde(default)]
                 value_type: Option<ValueTypeDecl>,
+                #[serde(default)]
+                value_types: Vec<ValueTypeDecl>,
                 // A type's fields, or a value type's values.
                 #[serde(default)]
                 renames: Vec<(String, String)>,
@@ -929,6 +931,16 @@ pub(crate) async fn run(
                     Refusal::Invalid(Box::new(case.into())),
                 ))
             };
+            if !m.value_types.is_empty() {
+                let beside = [
+                    ("value_type", m.value_type.is_some()),
+                    ("report_id", m.report_id.is_some()),
+                ];
+                if let Some((argument, _)) = beside.into_iter().find(|(_, given)| *given) {
+                    let argument = argument.into();
+                    return Err(wrong("value_types", Case::ValueTypesBeside { argument }));
+                }
+            }
             match (m.to, m.value_type) {
                 (Some(to), None) => {
                     let renames = m.renames.into_iter();
@@ -941,7 +953,7 @@ pub(crate) async fn run(
                     };
                     match m.report_id {
                         Some(r) => to_json(&c.migrate_apply(who, migration, &r).await?),
-                        None => to_json(&c.migrate(who, migration).await?),
+                        None => to_json(&c.migrate_with(who, m.value_types, migration).await?),
                     }
                 }
                 (None, Some(vt)) => {
@@ -1067,6 +1079,14 @@ mod tests {
                 (json!({"to": ty, "value_type": vt}), "value_type"),
                 (json!({}), "to"),
                 (json!({"report_id": "r"}), "to"),
+                (
+                    json!({"value_type": vt, "value_types": [vt]}),
+                    "value_types",
+                ),
+                (
+                    json!({"to": ty, "report_id": "r", "value_types": [vt]}),
+                    "value_types",
+                ),
                 (
                     json!({"value_type": vt, "relation_renames": [["a", "b"]]}),
                     "relation_renames",

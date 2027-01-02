@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use lakelands_api::describe::{LakeDescription, TypeDescription};
-use lakelands_api::ontology::FieldDecl;
+use lakelands_api::ontology::{FieldDecl, ValueTypeDecl};
 use lakelands_api::query::{Hits, Pattern, QueryResult, Search};
 use lakelands_api::seam::{ChangeFeed, FeedBatch, FeedFilter, Seams};
 use lakelands_api::write::{
@@ -130,6 +130,9 @@ impl Catalog for DownCatalog {
         who: &'life1 Principal, ty: &'life2 TypeName, field: FieldDecl
     ) -> Outcome);
     refuse!(migrate<'life1>(who: &'life1 Principal, migration: Migration) -> Reply<MigrationReport>);
+    refuse!(migrate_with<'life1>(
+        who: &'life1 Principal, value_types: Vec<ValueTypeDecl>, migration: Migration
+    ) -> Reply<MigrationReport>);
     refuse!(migrate_apply<'life1, 'life2>(
         who: &'life1 Principal, migration: Migration, report_id: &'life2 str
     ) -> Outcome);

@@ -14,7 +14,7 @@ use lakelands_api::describe::{LakeDescription, TypeDescription};
 use lakelands_api::engine::OpenMode;
 use lakelands_api::event::Digest;
 use lakelands_api::location::Location;
-use lakelands_api::ontology::FieldDecl;
+use lakelands_api::ontology::{FieldDecl, ValueTypeDecl};
 use lakelands_api::principal::WriteContext;
 use lakelands_api::quarantine::{
     HostRefused, QuarantineClose, QuarantineFilter, QuarantineId, Quarantined, Quarantining,
@@ -1462,13 +1462,20 @@ impl Catalog for Doors {
         who: &Principal,
         migration: Migration,
     ) -> Result<Reply<MigrationReport>> {
+        self.migrate_with(who, Vec::new(), migration).await
+    }
+
+    async fn migrate_with(
+        &self,
+        who: &Principal,
+        value_types: Vec<ValueTypeDecl>,
+        migration: Migration,
+    ) -> Result<Reply<MigrationReport>> {
         self.write(who, move |c| {
-            let w = c.writer()?;
-            let view = c.lake.engine.view(None)?;
-            Ok(Reply {
-                position: view.position().unwrap_or(Position::GENESIS),
-                data: c.preflight(&w, view.as_ref(), &migration)?,
-            })
+            let values: Vec<_> = (value_types.into_iter())
+                .map(Declaration::ValueType)
+                .collect();
+            Ok(c.preflight_with(&values, &migration)?.1)
         })
         .await
     }
