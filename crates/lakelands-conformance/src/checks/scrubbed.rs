@@ -23,7 +23,13 @@ check!(
 
 check!(
     REMOVAL_WAY = a_removal_names_the_way_its_preflight_planned_and_its_act_took,
-    "099, extended (lakelands#2272): a removal's preflight names the way its act will restate the projection, the scoped refold or the rebuild, and its `expected_ms` counts that way's time; the act answers the way it took; with `limits.forget_rebuild` both name the rebuild, saying the host asks for it, one not shown a type being told no reason; a report written without `way` still reads",
+    "099, extended (lakelands#2272): a removal's preflight names the way its act will restate the projection, the scoped refold or the rebuild, and its `expected_ms` counts that way's time; the act answers the way it took; with `limits.forget_rebuild` both name the rebuild, saying the host asks for it, one not shown a type being told no reason; a report written without `way` still reads; and an output recorded by a record of a type the principal is not shown counts for nothing in the way it is told",
+    given
+);
+
+check!(
+    REMOVAL_FALLS_BACK = a_removal_that_falls_back_to_the_rebuild_says_so,
+    "099, extended (lakelands#2272): an act of removal whose page its own events take over `limits.page_events` names the rebuild and why, though its preflight named the scoped refold",
     given
 );
 
@@ -400,21 +406,73 @@ async fn take_back(store: &dyn LakeStore) -> Result<(RemoveReport, RemoveReport)
     Ok((asked, done))
 }
 
+/// crm's one delivery of `p1` and of `h1`, a record of `vault` whose
+/// erasable `name`, where it has one, `loud` is computed from: the way
+/// taking it back is told to one not shown `vault`, and to the host.
+async fn hidden_takes(
+    store: &dyn LakeStore,
+    name: Option<&str>,
+) -> Result<(ForgetWay, ForgetWay), Failure> {
+    let l = Lake::of(store);
+    declared(&l).await?;
+    let mut vault = person();
+    vault.name = "vault".into();
+    vault.fields.push(crate::fixture::computed_by(
+        "loud",
+        StorageKind::Text,
+        "shout",
+        &["name"],
+    ));
+    l.declare(vault).await?;
+    let p1 = source_record("person", "p1", json!({"id": "p1", "name": "Ada"}));
+    delivered_as(&l, "crm", "crm-1", p1).await?;
+    let mut h1 = json!({"id": "h1"});
+    if let Some(name) = name {
+        h1["name"] = json!(name);
+    }
+    delivered_as(&l, "crm", "crm-1", source_record("vault", "h1", h1)).await?;
+    let grant = json!({"default": "write", "types": {"vault": {"default": "none"}}});
+    let hidden = super::only::holder(store, "hidden", grant);
+    let (crm, sel) = (SourceId::from("crm"), Selection::Delivery("crm-1".into()));
+    let told = l.cat.remove_values_preflight(&hidden, &crm, &sel).await;
+    let told = told.must("`hidden` asking the preflight")?;
+    let all = store.remove_values_preflight(&crm, &sel).await;
+    Ok((told.way, all.must("the preflight")?.way))
+}
+
+// A page the preflight finds within the bound, and the act's own events
+// take over it: the act falls back, and says so.
+async fn a_removal_that_falls_back_to_the_rebuild_says_so(store: Store, given: Given) -> Held {
+    let keys = || with(&Arc::new(Keys::default()));
+    let twin = (given.twin)(store.lake().clone(), keys()).await;
+    let (asked, _) = take_back(twin.map_err(opened("twin"))?.as_ref()).await?;
+    let over = Limits {
+        page_events: u32::try_from(asked.way.events).doing("the page's events")?,
+        ..limits()
+    };
+    let low = (given.relimit)(store, keys(), over).await;
+    let (asked, done) = take_back(low.map_err(opened("lake"))?.as_ref()).await?;
+    ensure!(
+        asked.way.scoped && rebuilds(&done.way, "limits.page_events"),
+        "an act that falls back to the rebuild says so: {asked:?}, {done:?}"
+    );
+    Ok(())
+}
+
 async fn a_removal_names_the_way_its_preflight_planned_and_its_act_took(
     store: Store,
     given: Given,
 ) -> Held {
     let lake = store.lake().clone();
-    let (ka, kb) = (Arc::new(Keys::default()), Arc::new(Keys::default()));
+    let keys = || with(&Arc::new(Keys::default()));
+    let twin = || (given.twin)(lake.clone(), keys());
     let forced = Limits {
         forget_rebuild: true,
         ..limits()
     };
-    let rebuilt = (given.relimit)(store, with(&ka), forced).await;
+    let scoped = twin().await.map_err(opened("twin"))?;
+    let rebuilt = (given.relimit)(store, keys(), forced).await;
     let rebuilt = rebuilt.map_err(opened("lake"))?;
-    let scoped = (given.twin)(lake, with(&kb))
-        .await
-        .map_err(opened("twin"))?;
     let (asked, done) = take_back(scoped.as_ref()).await?;
     ensure!(
         asked.way.scoped
@@ -432,6 +490,17 @@ async fn a_removal_names_the_way_its_preflight_planned_and_its_act_took(
     ensure!(
         old.way == ForgetWay::default() && old.events == done.events,
         "a report written without `way` reads: {old:?}"
+    );
+    // An output a hidden record recorded counts for nothing in the way
+    // told to one not shown it.
+    let (with_name, without) = (twin().await, twin().await);
+    let (told, all) =
+        hidden_takes(with_name.map_err(opened("twin"))?.as_ref(), Some("Hal")).await?;
+    let (bare, few) = hidden_takes(without.map_err(opened("twin"))?.as_ref(), None).await?;
+    ensure!(
+        all.events > told.events && (told.records, told.events) == (bare.records, bare.events),
+        "one not shown `vault` is told the same whether its record recorded an output: \
+         {told:?}, {bare:?}; the host: {all:?}, {few:?}"
     );
     let (asked, done) = take_back(rebuilt.as_ref()).await?;
     let host = "limits.forget_rebuild";
@@ -462,16 +531,15 @@ async fn a_scoped_refold_answers_as_the_rebuild_at_every_position(
     given: Given,
 ) -> Held {
     let lake = store.lake().clone();
-    let (ka, kb) = (Arc::new(Keys::default()), Arc::new(Keys::default()));
+    let keys = || with(&Arc::new(Keys::default()));
+    let twin = || (given.twin)(lake.clone(), keys());
     let forced = Limits {
         forget_rebuild: true,
         ..limits()
     };
-    let rebuilt = (given.relimit)(store, with(&ka), forced).await;
+    let scoped = twin().await.map_err(opened("twin"))?;
+    let rebuilt = (given.relimit)(store, keys(), forced).await;
     let rebuilt = rebuilt.map_err(opened("lake"))?;
-    let scoped = (given.twin)(lake, with(&kb))
-        .await
-        .map_err(opened("twin"))?;
     for s in [&rebuilt, &scoped] {
         let l = Lake::of(s.as_ref());
         declared(&l).await?;
