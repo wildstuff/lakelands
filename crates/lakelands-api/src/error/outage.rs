@@ -1067,6 +1067,12 @@ catalog! {
         NotFolded { from: Position, cause: Box<Error> } => "what was appended is in the log from position {from} and is not folded yet; the next write folds it, and a write is sent again only under its idempotency key ({cause})",
         /// An act of erasure is in the log through a position, and destroying its keys or restating the projection after it failed.
         ActUnfinished { at: Position, cause: Box<Error> } => "the act is in the log through position {at}, and finishing it failed: {cause}; until it is finished its keys may be kept and the projection may hold what it erased, so repeat the act as it was, which appends nothing again, or open the lake for writing: either finishes it",
+        /// An act of erasure made in parts is in the log through a position, and its later parts are not.
+        ActStopped { at: Position, cause: Box<Error> } => "the act is in the log in part, through position {at}, and it stopped before the rest: {cause}; clear what that names, then repeat the act as it was, which takes it up and appends only the rest",
+        /// A write is in the log at a position, and making its answer failed.
+        AnsweredNot { at: Position, cause: Box<Error> } => "the write is in the log at position {at}, and making its answer failed: {cause}; a write is sent again only under its idempotency key",
+        /// A write is in the log through a position, and destroying the key of the quarantined record it closed failed.
+        KeyKept { at: Position, cause: Box<Error> } => "the write is in the log through position {at}, and destroying the key of the quarantined record it closed failed: {cause}; the key is held until the lake is next opened for writing, which destroys it; a write is sent again only under its idempotency key",
         /// The lake's names moved while the write waited; send it again.
         Moved => "the lake's names moved while this write waited; send it again",
         /// The types a write reads, or what its principal is shown of them, moved while the write waited; send it again.
@@ -1233,6 +1239,11 @@ impl Situation {
             }
             T::NotFolded { .. } => (S::UnderKey, W::All),
             T::ActUnfinished { .. } => (S::AsIs, W::All),
+            T::ActStopped { cause, .. } => match cause.send_again() {
+                S::AfterChange => (S::AfterChange, W::Part),
+                _ => (S::AsIs, W::Part),
+            },
+            T::AnsweredNot { .. } | T::KeyKept { .. } => (S::UnderKey, W::All),
             // Raised in a later turn of an act too, after earlier turns
             // appended.
             T::TailOverran { .. } => (S::AsIs, W::Unknown),

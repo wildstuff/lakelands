@@ -38,18 +38,61 @@ impl Lake {
     ) -> Result<Vec<Event>> {
         self.durable(w, &lease, &stored)?;
         // An erase of a quarantined row, the act's or a close's, destroys
-        // its delivery's apart keys once it is durable (115).
-        for e in &events {
-            if let EventBody::ValuesErased {
-                selection: lakelands_api::write::Selection::Quarantined(id),
-                apart,
-                ..
-            } = &e.body
-            {
-                self.keys.destroy_apart(&id.source, apart)?;
+        // its delivery's apart keys once it is durable (115). The append
+        // lands first: a destruction that fails leaves the writer at the log.
+        let at = events.last().map(|e| e.position);
+        let doomed: Vec<_> = events
+            .iter()
+            .filter_map(|e| match &e.body {
+                EventBody::ValuesErased {
+                    selection: lakelands_api::write::Selection::Quarantined(id),
+                    apart,
+                    ..
+                } => Some(apart.iter().map(|k| (id.source.clone(), k.clone()))),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        // Beside a write, the act is the store's own: its caller is told
+        // that the write is in the log, not that an act is to be repeated.
+        let act = events.iter().all(|e| {
+            use EventBody::{QuarantineClosed, ValuesErased};
+            matches!(e.body, ValuesErased { .. } | QuarantineClosed { .. })
+        });
+        let landed = self.landed(w, events, reads);
+        if let (false, Some(at)) = (doomed.is_empty(), at) {
+            self.destroy_apart_of(&doomed, at).map_err(|e| match e {
+                Error::Unavailable { situation } => Error::unavailable(match *situation {
+                    Situation::ActUnfinished { at, cause } => {
+                        // A fold that failed too is the cause told.
+                        let cause = landed.as_ref().err().cloned().map_or(cause, Box::new);
+                        match act {
+                            true => Situation::ActUnfinished { at, cause },
+                            false => Situation::KeyKept { at, cause },
+                        }
+                    }
+                    other => other,
+                }),
+                e => e,
+            })?;
+        }
+        landed
+    }
+
+    /// Destroy `apart`, the keys apart of an act in the log through `at`: a
+    /// failure leaves the act unfinished.
+    pub(crate) fn destroy_apart_of(
+        &self,
+        apart: &[(SourceId, lakelands_api::id::KeyId)],
+        at: Position,
+    ) -> Result<()> {
+        for (source, k) in apart {
+            if let Err(cause) = self.keys.destroy_apart(source, std::slice::from_ref(k)) {
+                let cause = Box::new(cause);
+                return Err(Error::unavailable(Situation::ActUnfinished { at, cause }));
             }
         }
-        self.landed(w, events, reads)
+        Ok(())
     }
 
     /// The engine's append of `stored` under `lease`, timed, a refusal

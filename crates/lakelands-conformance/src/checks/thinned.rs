@@ -197,13 +197,16 @@ async fn owed(store: Store, given: &Given) -> Result<(Store, Position), Failure>
     l.ingest("meter", records).await.must("feeding 600 ticks")?;
     let start = store.head().await.must("reading the head")?;
     fails[12].store(2, Ordering::SeqCst);
-    let stopped = thinned(&store, false).await;
+    let (ty, thin) = (TypeName::from("tick"), by("at"));
+    let stopped = store.thin_values(&ty, &thin, false).await;
     let after = events_after(store.as_ref(), start).await?;
     let kinds: Vec<_> = after.iter().map(|e| e.body.kind()).collect();
     ensure!(
         stopped.is_err() && kinds == ["values_thinned"],
         "the act stops after its first part: {stopped:?}, the log {kinds:?}"
     );
+    let head = after.last().map_or(start, |e| e.position);
+    super::outages::stopped(stopped, head)?;
     Ok((store, start))
 }
 

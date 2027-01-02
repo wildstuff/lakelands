@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use lakelands_api::error::{Case, Missing};
+use lakelands_api::error::{Case, Missing, Situation};
 use lakelands_api::event::EventBody;
 use lakelands_api::id::KeyId;
 use lakelands_api::quarantine::ClosedWhy;
@@ -40,12 +40,22 @@ struct Tally {
 
 /// The erase of `selection` on `w`, or, on a `preflight`, its report with
 /// nothing appended; and the positions whose backed fields settle after.
+/// It finishes the earlier acts over `selection` first. One that cannot be
+/// finished is the answer where this call has nothing left to take; where
+/// it has, the act is made, and is unfinished for as long as that one is.
 pub(crate) fn erase(
     lake: &Lake,
     w: &mut Writer,
     selection: &Selection,
     (shredded, id, preflight): (bool, Option<&str>, bool),
 ) -> Result<(EraseReport, BTreeSet<Position>)> {
+    let (repeated, unfinished) = match preflight {
+        true => (Vec::new(), None),
+        false => match finish_repeat(lake, w, selection) {
+            Ok(acts) => (acts, None),
+            Err(e) => (Vec::new(), Some(e)),
+        },
+    };
     let view = lake.engine.view(None)?;
     let missing = |name: &TypeName| Error::NotFound {
         missing: Missing::Type { name: name.clone() },
@@ -91,13 +101,29 @@ pub(crate) fn erase(
         let count = report.unshredded;
         return Err(Error::invalid(Case::EraseNotShredded { count }));
     }
-    let digest = serde_json::json!({"erase": selection, "versions": t.versions});
-    let token = crate::preflight::id(Position(at.0.saturating_sub(1)), &digest);
-    if id.is_some_and(|id| id != token) {
-        return Err(Error::invalid(Case::EraseReportStale));
-    }
+    let token_of = |at: Position, versions: &[u64]| {
+        let digest = serde_json::json!({"erase": selection, "versions": versions});
+        crate::preflight::id(Position(at.0.saturating_sub(1)), &digest)
+    };
+    let token = token_of(at, &t.versions);
     let erased = report.fields.iter().any(|f| f.redacted > 0);
-    if preflight || (!erased && report.quarantined.is_none()) {
+    let nothing = !erased && report.quarantined.is_none();
+    let again = unfinished.is_some();
+    if let Some(e) = unfinished.filter(|_| nothing) {
+        return Err(e);
+    }
+    if let Some(id) = id.filter(|id| *id != token) {
+        // The report id an act in the log was made under repeats it.
+        let mut made = false;
+        for act in repeated.iter().filter(|_| nothing) {
+            let t = walk(lake, &w.ontology, act, &renames, &earlier)?;
+            made |= token_of(act.at, &t.versions) == id;
+        }
+        if !made {
+            return Err(Error::invalid(Case::EraseReportStale));
+        }
+    }
+    if preflight || nothing {
         report.report_id = token;
         if !erased {
             report.quarantined = None;
@@ -126,21 +152,73 @@ pub(crate) fn erase(
     for (source, k) in &apart {
         lake.keys.doom(source, std::slice::from_ref(k));
     }
-    let appended = lake.append(w, drafts)?;
-    for (source, k) in &apart {
-        lake.keys.destroy_apart(source, std::slice::from_ref(k))?;
-    }
-    let view = lake.engine.view(None)?;
-    let mut restate = lake.restate_for_act(view.as_ref(), &act)?;
-    drop(view);
-    while let crate::lake::scrub::Stepped::More = lake.step_act(w, &mut restate, at)? {}
-    let last = appended.last().map_or(at, |e| e.position);
+    // Once the act is in the log, whatever stops the rest of it says so.
+    let mut logged = None;
+    let (appended, last) = (|| {
+        let appended = lake.append(w, drafts)?;
+        let last = appended.last().map_or(at, |e| e.position);
+        logged = Some(last);
+        lake.destroy_apart_of(&apart, last)?;
+        let view = lake.engine.view(None)?;
+        let mut restate = lake.restate_for_act(view.as_ref(), &act)?;
+        drop(view);
+        while let crate::lake::scrub::Stepped::More = lake.step_act(w, &mut restate, at)? {}
+        if again {
+            finish_repeat(lake, w, selection)?;
+        }
+        Ok((appended, last))
+    })()
+    .map_err(|cause: Error| {
+        // An append that landed unfolded is in the log through the tip, and
+        // an earlier act's failure is the cause of this one's.
+        let at = match cause.situation() {
+            Some(Situation::ActUnfinished { at, .. }) if logged.is_none_or(|l| l == *at) => None,
+            Some(Situation::NotFolded { .. }) => w.tip.as_ref().map(|t| t.0),
+            _ => logged,
+        };
+        match at {
+            Some(at) => {
+                let cause = Box::new(cause);
+                Error::unavailable(Situation::ActUnfinished { at, cause })
+            }
+            None => cause,
+        }
+    })?;
     report.position = last;
     report.log_events = last.0;
     report.report_id = token;
     let mut own: BTreeSet<Position> = appended.iter().map(|e| e.position).collect();
     own.extend(owing_now());
     Ok((report, own))
+}
+
+/// Finish the acts the log holds over `selection` as their repeat does:
+/// destroy the keys they left and make the restate they owe, appending
+/// nothing. Those acts.
+pub(crate) fn finish_repeat(
+    lake: &Lake,
+    w: &mut Writer,
+    selection: &Selection,
+) -> Result<Vec<Removal>> {
+    let view = lake.engine.view(None)?;
+    let earlier = crate::remove::earlier(lake, view.as_ref())?;
+    let acts: Vec<Removal> = (earlier.iter())
+        .filter(|a| a.selection == *selection)
+        .cloned()
+        .collect();
+    for act in &acts {
+        let act = crate::remove::owned(lake, view.as_ref(), act.clone(), &earlier, None)?;
+        lake.destroy_apart_of(&act.apart_keys(), act.at)?;
+    }
+    let listed = crate::remove::removed_list(view.as_ref(), &Default::default())?;
+    let owed = |a: &&Removal| listed.get(&a.at).is_some_and(|s| s == "owed");
+    if let Some(at) = acts.iter().rfind(owed).map(|a| a.at)
+        && let Some(mut restate) = lake.restate_owed(view.as_ref())?
+    {
+        drop(view);
+        while let crate::lake::scrub::Stepped::More = lake.step_act(w, &mut restate, at)? {}
+    }
+    Ok(acts)
 }
 
 /// What `act` takes of the log before it, as the walk tallies it.

@@ -8,7 +8,8 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
-use lakelands_api::error::lock;
+use lakelands_api::error::Case;
+use lakelands_api::error::{SendAgain, Written, lock};
 use lakelands_api::event::Sealed;
 use lakelands_api::id::KeyId;
 use lakelands_api::seam::DataKey;
@@ -619,9 +620,289 @@ async fn two_calls_of_one_delivery_keep_one_key_apart(store: Store, reopen: Reop
     Ok(())
 }
 
+check! { OUTAGE_APART_KEY = a_dismissal_whose_key_is_not_destroyed_leaves_the_lake_writable, "065 (lakelands#2395): a dismissal of a quarantined record sealed apart whose key store fails to destroy its key answers `ActUnfinished` through the head; the next write lands; repeating the dismissal destroys its key, and the next writer's open of the lake the key of a second one not repeated", reopens }
+
+async fn a_dismissal_whose_key_is_not_destroyed_leaves_the_lake_writable(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let failing = Arc::new(FailingApart::default());
+    let seams = || Seams {
+        keys: Some(failing.clone()),
+        backings: backing::backings(),
+        ..Seams::default()
+    };
+    let store = again(&reopen, store, seams(), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    l.set(lakelands_api::seam::ERASE_ON_CLOSE_SETTING, json!(true))
+        .await?;
+    let crm = SourceId::from("crm");
+    for (delivery, key) in [("page", "q"), ("more", "s")] {
+        let opts = IngestOpts {
+            delivery: Some(delivery.into()),
+            sealed_apart: true,
+            quarantine_refused: true,
+            ..IngestOpts::default()
+        };
+        let row = json!({"id":key,"name":"Quin","zz":1});
+        let lines = super::quarantine::lined(vec![source_record("person", key, row)]);
+        lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, lines)
+            .await
+            .must("ingesting a refused record sealed apart")?;
+    }
+    failing.fails.store(true, Ordering::SeqCst);
+    let row = super::quarantine::qid("crm", "page", 0);
+    let answer = l.cat.dismiss_quarantined(&l.own, &row).await;
+    let head = store.head().await.must("reading the head")?;
+    ensure!(
+        matches!(&answer, Err(Error::Unavailable { situation })
+            if matches!(**situation, Situation::ActUnfinished { at, .. } if at == head)),
+        "the dismissal is in the log through {head} and its key is not destroyed: it answered \
+         {answer:?}"
+    );
+    let next = vec![source_record("person", "p", json!({"id":"p","name":"Pat"}))];
+    l.ingest("crm", next)
+        .await
+        .must("writing after the failed destruction")?;
+    let kept = l.cat.dismiss_quarantined(&l.own, &row).await;
+    ensure!(unfinished(&kept), "a repeat keeps the key: {kept:?}");
+    failing.fails.store(false, Ordering::SeqCst);
+    let repeated = l.cat.dismiss_quarantined(&l.own, &row).await;
+    let held = failing.keys.apart(store.lake(), &crm);
+    ensure!(
+        repeated.is_ok() && held.len() == 1,
+        "the repeat destroys the key: {repeated:?}, {held:?}"
+    );
+    failing.fails.store(true, Ordering::SeqCst);
+    let more = super::quarantine::qid("crm", "more", 0);
+    let left = l.cat.dismiss_quarantined(&l.own, &more).await;
+    ensure!(unfinished(&left), "its key stays: {left:?}");
+    failing.fails.store(false, Ordering::SeqCst);
+    let store = again(&reopen, store, seams(), "opened again").await?;
+    let l = Lake::of(store.as_ref());
+    let next = vec![source_record("person", "r", json!({"id":"r","name":"Ray"}))];
+    l.ingest("crm", next).await.must("writing after the open")?;
+    let destroyed = super::builds::polled(2_000, || async {
+        Ok(failing.keys.apart(store.lake(), &crm).is_empty())
+    });
+    ensure!(
+        destroyed.await?,
+        "the next writer's open destroys the key, and it is still held"
+    );
+    Ok(())
+}
+
+check! { OUTAGE_APART_ERASE = an_erase_whose_key_is_not_destroyed_is_finished_by_its_repeat, "065 (lakelands#2395): an erase of a record sealed apart whose key store fails to destroy its key answers `ActUnfinished` through the head; repeating it with its preflight's report id appends nothing, destroys the key and reads the value erased, while a report id made before another write is refused; where the record was written again in between, the next erase is an act of its own, which answers `ActUnfinished` through the new head, and whose repeat finishes both", reopens }
+
+async fn an_erase_whose_key_is_not_destroyed_is_finished_by_its_repeat(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let failing = Arc::new(FailingApart::default());
+    let seams = Seams {
+        keys: Some(failing.clone()),
+        backings: backing::backings(),
+        ..Seams::default()
+    };
+    let store = again(&reopen, store, seams, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let p = source_record("person", "p", json!({"id":"p","name":"Pat"}));
+    apart(&l, "d", vec![p]).await?;
+    let selection = rec("p", None);
+    let preflight = || store.erase_values(&selection, false, None, true);
+    let stale = preflight().await.must("the preflight")?.report_id;
+    let q = source_record("person", "q", json!({"id":"q","name":"Quin"}));
+    apart(&l, "e", vec![q]).await?;
+    let id = preflight().await.must("the preflight")?.report_id;
+    failing.fails.store(true, Ordering::SeqCst);
+    let erase = |id: String| {
+        let (store, selection) = (&store, &selection);
+        async move { store.erase_values(selection, false, Some(&id), false).await }
+    };
+    let answer = erase(id.clone()).await;
+    let head = store.head().await.must("reading the head")?;
+    ensure!(
+        matches!(&answer, Err(Error::Unavailable { situation })
+            if matches!(**situation, Situation::ActUnfinished { at, .. } if at == head)),
+        "the erase is in the log through {head} and its key is not destroyed: {answer:?}"
+    );
+    let kept = erase(id.clone()).await;
+    ensure!(unfinished(&kept), "a repeat keeps the key: {kept:?}");
+    failing.fails.store(false, Ordering::SeqCst);
+    let other = erase(stale).await;
+    ensure!(
+        matches!(&other, Err(e) if matches!(e.case().map(|c| &c.case), Some(Case::EraseReportStale))),
+        "a report id from before another write is refused: {other:?}"
+    );
+    erase(id).await.must("repeating the erase")?;
+    let held = failing.keys.apart(store.lake(), &"crm".into());
+    ensure!(
+        held.len() == 1,
+        "the repeat destroys p's key alone: {held:?}"
+    );
+    let now = store.head().await.must("reading the head")?;
+    ensure!(now == head, "a repeat appends nothing: {head} then {now}");
+    let r = at(&l, "person", "p", None).await?;
+    ensure!(
+        r.as_ref().is_some_and(|r| erased(r, "name", "crm")),
+        "the value is read erased: {r:?}"
+    );
+    // Written again after an erase that kept its key, the record has a
+    // value that erase did not take.
+    let named = |name| vec![source_record("person", "p", json!({"id":"p","name":name}))];
+    apart(&l, "f", named("First")).await?;
+    failing.fails.store(true, Ordering::SeqCst);
+    let first = store.erase_values(&selection, false, None, false).await;
+    ensure!(unfinished(&first), "the erase keeps its key: {first:?}");
+    apart(&l, "g", named("Second")).await?;
+    let before = store.head().await.must("reading the head")?;
+    let other = erase("stale".into()).await;
+    let second = store.erase_values(&selection, false, None, false).await;
+    let head = store.head().await.must("reading the head")?;
+    ensure!(
+        head > before
+            && matches!(&second, Err(e) if e.written() == Written::All
+                && matches!(e.situation(), Some(Situation::ActUnfinished { at, .. }) if *at == head))
+            && preflight().await.is_ok_and(|r| r.fields.is_empty()),
+        "the erase of the second value is its own act, after {before} and through {head}, \
+         which leaves nothing to take: {second:?}"
+    );
+    ensure!(
+        matches!(&other, Err(e) if e.written() == Written::Nothing
+            && matches!(e.case().map(|c| &c.case), Some(Case::EraseReportStale))),
+        "a stale report id is refused before the earlier erase's failure: {other:?}"
+    );
+    failing.fails.store(false, Ordering::SeqCst);
+    (store.erase_values(&selection, false, None, false).await).must("repeating the erase")?;
+    let held = failing.keys.apart(store.lake(), &"crm".into());
+    let now = store.head().await.must("reading the head")?;
+    let r = at(&l, "person", "p", None).await?;
+    ensure!(
+        held.len() == 1 && now == head && r.as_ref().is_some_and(|r| erased(r, "name", "crm")),
+        "the repeat finishes both erases and appends nothing: {held:?}, {head} then {now}, \
+         and the record reads {r:?}"
+    );
+    // The earlier erase can be finished by the time the next one is made.
+    apart(&l, "h", named("Third")).await?;
+    failing.fails.store(true, Ordering::SeqCst);
+    let third = store.erase_values(&selection, false, None, false).await;
+    ensure!(unfinished(&third), "the erase keeps its key: {third:?}");
+    apart(&l, "i", named("Fourth")).await?;
+    failing.fails.store(false, Ordering::SeqCst);
+    failing.once.store(true, Ordering::SeqCst);
+    (store.erase_values(&selection, false, None, false).await).must("erasing past a failure")?;
+    let held = failing.keys.apart(store.lake(), &"crm".into());
+    let owed = store.head().await.must("reading the head")?;
+    ensure!(held.len() == 1 && owed > now, "both are finished: {held:?}");
+    Ok(())
+}
+
+check! { OUTAGE_APART_LANDING = a_write_whose_closed_record_keeps_its_key_says_it_is_in_the_log, "065 (lakelands#2395): with `erase_on_close` set, a write that closes a quarantined record sealed apart whose key store fails to destroy its key answers `KeyKept` through the head, `Written::All`, to be sent again under its key alone: an upsert without an idempotency key, one under a key, an ingest and a resubmission; the last three sent again append nothing and leave the key held, and the next writer's open destroys all four keys", reopens }
+
+async fn a_write_whose_closed_record_keeps_its_key_says_it_is_in_the_log(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let failing = Arc::new(FailingApart::default());
+    let seams = || Seams {
+        keys: Some(failing.clone()),
+        backings: backing::backings(),
+        ..Seams::default()
+    };
+    let store = again(&reopen, store, seams(), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    l.set(lakelands_api::seam::ERASE_ON_CLOSE_SETTING, json!(true))
+        .await?;
+    let crm = SourceId::from("crm");
+    let ways = ["unkeyed", "keyed", "ingest", "resubmission"];
+    let ray = |k: &str| source_record("person", k, json!({"id": k, "name": "Ray"}));
+    l.ingest("crm", ways.map(ray).to_vec())
+        .await
+        .must("seeding")?;
+    let send = |way: &'static str| {
+        let l = &l;
+        async move {
+            let record = source_record("person", way, json!({"id": way, "name": "Quin"}));
+            let sent = match way {
+                "ingest" => vec![record],
+                "resubmission" => {
+                    let id = super::quarantine::qid("crm", way, 0);
+                    vec![super::quarantine::resubmitting(&id, record)]
+                }
+                _ => {
+                    let opts = WriteOpts {
+                        idempotency_key: (way == "keyed").then(|| "once".into()),
+                        ..WriteOpts::default()
+                    };
+                    let (ty, key) = ("person".into(), way.into());
+                    let said =
+                        l.cat
+                            .upsert(&l.own, &ty, &key, patch(json!({"note": "kept"})), opts);
+                    return said.await.map(|said| format!("{said:?}"));
+                }
+            };
+            let said = super::quarantine::fed(l, &l.own, "crm", IngestOpts::default(), sent);
+            said.await.map(|said| format!("{said:?}"))
+        }
+    };
+    for (n, way) in ways.into_iter().enumerate() {
+        let opts = IngestOpts {
+            sealed_apart: true,
+            ..super::quarantine::kept(way)
+        };
+        let row = json!({"id": way, "name": "Quin", "zz": 1});
+        let refused = vec![source_record("person", way, row)];
+        super::quarantine::fed(&l, &l.own, "crm", opts, refused)
+            .await
+            .must("ingesting a refused record sealed apart")?;
+        failing.fails.store(true, Ordering::SeqCst);
+        let answer = send(way).await;
+        let head = store.head().await.must("reading the head")?;
+        ensure!(
+            matches!(&answer, Err(e @ Error::Unavailable { situation })
+                if matches!(**situation, Situation::KeyKept { at, .. } if at == head)
+                    && e.written() == Written::All
+                    && e.send_again() == SendAgain::UnderKey),
+            "{way}: the write is in the log through {head} and the key is held: {answer:?}"
+        );
+        if way != "unkeyed" {
+            let repeat = send(way).await;
+            let now = store.head().await.must("reading the head")?;
+            ensure!(
+                now == head,
+                "{way}: a repeat appends nothing: {head} then {now}, answering {repeat:?}"
+            );
+        }
+        failing.fails.store(false, Ordering::SeqCst);
+        let held = failing.keys.apart(store.lake(), &crm);
+        is!(held.len(), n + 1, "{way}: its key is still held");
+    }
+    let store = again(&reopen, store, seams(), "opened again").await?;
+    let l = Lake::of(store.as_ref());
+    l.ingest("crm", vec![ray("r")])
+        .await
+        .must("writing after the open")?;
+    let destroyed = super::builds::polled(2_000, || async {
+        Ok(failing.keys.apart(store.lake(), &crm).is_empty())
+    });
+    ensure!(
+        destroyed.await?,
+        "the next writer's open destroys the keys, and one is still held"
+    );
+    Ok(())
+}
+
+fn unfinished<T>(answer: &Result<T, Error>) -> bool {
+    matches!(answer, Err(Error::Unavailable { situation })
+        if matches!(**situation, Situation::ActUnfinished { .. }))
+}
+
 /// The suite's key store, whose `destroy_apart` and `create_apart_many`
-/// fail while `fails` is set, and whose `create_apart_many` answers one
-/// key short while `short` is. It counts its requests for keys apart in
+/// fail while `fails` is set, or the next time alone for `once`, and whose
+/// `create_apart_many` answers one key short while `short` is. It counts its requests for keys apart in
 /// `asked`, the size of each `create_apart_many` and `None` for each
 /// `create_apart`, which refuses as unbound once `alone` is spent. Every
 /// key apart it made is in `apart`, and `reads` counts the `key` calls
@@ -630,6 +911,7 @@ async fn two_calls_of_one_delivery_keep_one_key_apart(store: Store, reopen: Reop
 struct FailingApart {
     keys: Arc<Keys>,
     fails: AtomicBool,
+    once: AtomicBool,
     short: AtomicBool,
     unread: AtomicBool,
     asked: std::sync::Mutex<Vec<Option<usize>>>,
@@ -640,7 +922,7 @@ struct FailingApart {
 
 impl FailingApart {
     fn failed(&self) -> lakelands_api::Result<()> {
-        if self.fails.load(Ordering::SeqCst) {
+        if self.fails.load(Ordering::SeqCst) || self.once.swap(false, Ordering::SeqCst) {
             let lake = "the key store".to_owned();
             return Err(Error::unavailable(Situation::Busy { lake }));
         }

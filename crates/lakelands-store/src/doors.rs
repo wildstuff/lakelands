@@ -322,6 +322,12 @@ pub(crate) fn seen(
     Ok((sight.who().clone(), followed, shown))
 }
 
+/// `cause` met after a write's append at `at`: making its answer failed.
+pub(crate) fn answered_not(at: Position, cause: Error) -> Error {
+    let cause = Box::new(cause);
+    Error::unavailable(Situation::AnsweredNot { at, cause })
+}
+
 fn same_lake(lake: &Lake, who: &Principal) -> Result<()> {
     writes::granted(who.lake == lake.id)?;
     // The writer is a part of an authored event's id, whose parts NUL
@@ -703,7 +709,7 @@ impl Doors {
             && let Err(e) = crate::build::finish(&self.lake, &ty, kind).await
         {
             crate::backed::apart(&self.lake, own);
-            return Err(e);
+            return Err(answered_not(outcome.position(), e));
         }
         let by = MadeDue::Call { keyed: false };
         self.handed(who, ((outcome, None), own), (by, defer)).await
@@ -744,6 +750,7 @@ impl Doors {
         if defer && external.is_none() {
             crate::backed::apart(&self.lake, std::mem::take(&mut own));
         }
+        let at = outcome.position();
         let last = match &external {
             Some(_) => (crate::backed::settle(&self.lake, &own).await)
                 .map_err(|e| writes::not_handed(e, true, by))?,
@@ -761,7 +768,8 @@ impl Doors {
                 match self.lake.kept_description(who) {
                     Some(kept) => named_reactions(&kept.0, set_off),
                     None => {
-                        let told = self.describe(who, ReadAt::default()).await?;
+                        let told = self.describe(who, ReadAt::default()).await;
+                        let told = told.map_err(|e| answered_not(at, e))?;
                         named_reactions(&told.data, set_off);
                     }
                 }

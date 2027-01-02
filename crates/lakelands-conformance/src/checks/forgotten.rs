@@ -1060,7 +1060,7 @@ check! { FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes,
 /// the store, a clear, a commit, a build's step, a scratch's mark or a
 /// swap, from which on all fail, as a process that dies there makes none
 /// (0: none). At 22, set to 1, the next clear stands at 2 until changed.
-pub type Fails = Arc<[AtomicU32; 23]>;
+pub type Fails = Arc<[AtomicU32; 24]>;
 
 /// The harness's engine with a projection whose next reclaims and
 /// clears fail as [`Fails`] says (lakelands#1161).
@@ -1263,6 +1263,12 @@ impl lakelands_api::engine::LakeEngine for Reclaims {
             return lost(Some(lakelands_api::error::Act::Appended));
         }
         self.inner.append(lease, events)?;
+        // Index 23: as 16 and 14, counted from the next append on.
+        let armed = self.fails[23].swap(0, Ordering::SeqCst);
+        if armed > 0 {
+            self.fails[16].store(armed - 1, Ordering::SeqCst);
+            self.fails[14].store(1, Ordering::SeqCst);
+        }
         if fails(&self.fails, 17) {
             return lost(None);
         }

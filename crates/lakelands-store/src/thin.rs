@@ -43,7 +43,7 @@ use crate::lake::scrub::{Restate, Stepped};
 use crate::lake::{Lake, Writer};
 use crate::log::Draft;
 use crate::ontology::Ontology;
-use crate::road::{Job, Reach, Turned};
+use crate::road::{Job, Logged, Reach, Turned};
 use crate::writes;
 
 /// How a date is judged against the horizon: its UTC midnight plus this
@@ -61,6 +61,8 @@ struct Thinning {
     moved: BTreeSet<RecordKey>,
     /// The act's first position, once it is in the log or found owed.
     act: Option<Position>,
+    /// What this call appended of it.
+    logged: Logged,
     records: u64,
     through: Position,
     /// The reclaim that follows the last part, a step a turn, and what it
@@ -170,7 +172,7 @@ impl Job for Thinning {
             drafts.push(Draft::system(now, EventBody::ActWhole { act }));
         }
         drop(view);
-        lake.append(&mut *w, drafts)?;
+        self.logged.append(lake, &mut *w, drafts)?;
         if begins {
             lake.owe_thinning(&self.ty, &self.thin.by, self.thin.before, act);
         }
@@ -194,6 +196,7 @@ impl Job for Thinning {
 
     fn end(&mut self, ended: Result<()>) {
         if let Some(answer) = self.answer.take() {
+            let ended = self.logged.answer(ended);
             let _ = answer.send(ended.map(|()| self.report()));
         }
     }
@@ -207,6 +210,7 @@ impl Thinning {
             keys: BTreeSet::new(),
             moved: BTreeSet::new(),
             act,
+            logged: Logged::default(),
             records: 0,
             through: Position::GENESIS,
             reclaim: None,

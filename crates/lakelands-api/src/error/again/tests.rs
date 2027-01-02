@@ -78,7 +78,7 @@ fn the_other_kinds_wrote_nothing_and_wait_for_a_change() {
         answers(&ingested(3, e.clone()), S::AfterChange, W::Part);
     }
     let unsure = down(Situation::Stopped { detail: detail() });
-    answers(&ingested(3, unsure), S::Unknown, W::Unknown);
+    answers(&ingested(3, unsure), S::Unknown, W::Part);
     let held = down(Situation::DecidedBehind);
     answers(&accepting(held), S::AsIs, W::Nothing);
 }

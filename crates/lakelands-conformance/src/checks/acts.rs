@@ -75,7 +75,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// `visit` keyed by `id`: `duration` from a source, `note` an author's.
-async fn visits(l: &Lake) -> Held {
+pub(super) async fn visits(l: &Lake) -> Held {
     let text = json!({"kind": "text"});
     l.declare_json(json!({"declare": "type", "name": "visit", "key": ["id"],
         "fields": [{"name": "id", "type": text, "authority": "source"},
@@ -186,7 +186,7 @@ fn tighten() -> ValueTypeMigration {
 }
 
 /// A far date, so a `WrittenBefore` act selects every write before it.
-fn far() -> Timestamp {
+pub(super) fn far() -> Timestamp {
     Timestamp::from_date(9999, 1, 1).expect("a far date")
 }
 

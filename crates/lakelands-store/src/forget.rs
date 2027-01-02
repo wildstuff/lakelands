@@ -74,7 +74,7 @@ use crate::ontology::Ontology;
 use crate::preflight::{self, Act as Of, Window};
 use crate::purge::{brought_by, co_owned, made_by};
 use crate::remove::{Link, Removal};
-use crate::road::{self, Job, Reach, Turned};
+use crate::road::{self, Job, Logged, Reach, Turned};
 use crate::writes;
 
 /// How many keys a report names per type.
@@ -963,6 +963,7 @@ pub(crate) struct Forget {
     restate_at: Option<Position>,
     /// The tail past the walk's view, for the restate's first turn.
     tail: Vec<Event>,
+    logged: Logged,
     answer: Option<tokio::sync::oneshot::Sender<Reported>>,
 }
 
@@ -998,6 +999,7 @@ pub(crate) fn owed(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dyn
             restate: None,
             restate_at: None,
             tail: Vec::new(),
+            logged: Logged::default(),
             answer: None,
         }));
     }
@@ -1127,7 +1129,9 @@ impl Job for Forget {
         let Some(answer) = self.answer.take() else {
             return;
         };
-        let answered = ended.map(|()| self.report.take().expect("a whole forget has its report"));
+        let answered = self.logged.answer(ended);
+        let answered =
+            answered.map(|()| self.report.take().expect("a whole forget has its report"));
         let _ = answer.send(answered);
     }
 }
@@ -1234,9 +1238,6 @@ impl Forget {
             }
             return self.restate_turn(t, w, Some(through));
         }
-        // INTERIM: lakelands#2395 — an outage in a later turn does not say
-        // that the parts before it were written. Goes when it is wrapped so
-        // that `written` answers `Part`.
         let next = match self.act {
             None => self.begin(lake, w, view.as_ref())?,
             Some(_) if !self.first => self.begin(lake, w, view.as_ref())?,
@@ -1423,7 +1424,7 @@ impl Forget {
             ));
             taking.push(source.clone());
         }
-        lake.append(&mut *w, drafts)?;
+        self.logged.append(lake, w, drafts)?;
         self.pending.drain(..take);
         // The keys go before any part runs, so nothing a write seals after
         // this turn is sealed under one (099).
@@ -1448,7 +1449,7 @@ impl Forget {
         let now = lake.clock(w);
         let room = room(lake);
         let (part, whole) = self.fill(lake, (w, view), now, room, Vec::new())?;
-        lake.append(&mut *w, part)?;
+        self.logged.append(lake, w, part)?;
         self.position = w.tip.as_ref().map_or(Position::GENESIS, |t| t.0);
         if let Some(report) = self.report.as_mut() {
             report.position = report.position.max(self.position);
@@ -1750,6 +1751,7 @@ pub(crate) fn act_job(
         restate: None,
         restate_at: None,
         tail: Vec::new(),
+        logged: Logged::default(),
         answer,
     }
 }

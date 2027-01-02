@@ -267,6 +267,17 @@ impl From<Error> for Failure {
                  to finish it"
                     .to_owned()
             }
+            // The message says what stands and how to go on.
+            Error::Unavailable { situation }
+                if matches!(
+                    **situation,
+                    Situation::ActStopped { .. }
+                        | Situation::AnsweredNot { .. }
+                        | Situation::KeyKept { .. }
+                ) =>
+            {
+                "do what the message says".to_owned()
+            }
             // A line no writer writes came in by an edited export; the
             // log holds it, so a rebuild meets it again.
             Error::Unavailable { situation }

@@ -483,8 +483,9 @@ async fn one_lookup_refused_answers_the_write_whose_call_it_stopped(
 ) -> Held {
     let (keys, store) =
         crate::fixture::reopen_with_keys(&given.reopen, store, "with a key store").await?;
-    let fault = Fault::over(&keys);
-    let seams = || Seams {
+    // A handle's late work asks its own wrapper, so it takes none of the
+    // calls the next attempt counts.
+    let over = |fault: &Arc<Fault>| Seams {
         keys: Some(fault.clone()),
         ..with(&keys)
     };
@@ -514,7 +515,8 @@ async fn one_lookup_refused_answers_the_write_whose_call_it_stopped(
             let key = format!("p{n}{}", matches!(how, Refusal::Broken));
             store.close().await.must("closing the lake")?;
             let what = "with a key store that may refuse";
-            store = again(&given.reopen, store, seams(), what).await?;
+            let fault = Fault::over(&keys);
+            store = again(&given.reopen, store, over(&fault), what).await?;
             let l = Lake::of(store.as_ref());
             let head = store.head().await.must("reading the head")?;
             fault.refuse_once(n, how.clone());
@@ -552,6 +554,48 @@ async fn one_lookup_refused_answers_the_write_whose_call_it_stopped(
         stopped >= 4,
         "a refusal of the drain's page, of its record and of what the record appends each stops the ingest's own call; {stopped} ingests that applied answered `key_missing`"
     );
+    // A window's outage names its window only where the stream holds more,
+    // and a first window's says it landed and was not answered (lakelands#2395).
+    let mut named = 0;
+    for more in [false, true] {
+        for n in 0..8 {
+            let key = format!("w{n}{more}");
+            store.close().await.must("closing the lake")?;
+            let fault = Fault::over(&keys);
+            store = again(&given.reopen, store, over(&fault), "with a key store").await?;
+            let l = Lake::of(store.as_ref());
+            let head = store.head().await.must("reading the head")?;
+            let mut records = vec![ada(&key)];
+            records.extend(more.then(|| ada(&format!("{key}next"))));
+            let opts = IngestOpts {
+                commit_window: Some(1),
+                ..apart(&key)
+            };
+            fault.refuse_once(n, Refusal::Missing);
+            let said = fed(&l, &l.own, "crm", opts, records).await;
+            fault.mend();
+            let moved = store.head().await.must("reading the head")? != head;
+            let told = match &said {
+                Err(Error::Ingested { from: 0, error, .. }) => {
+                    named += 1;
+                    more && matches!(error.situation(), Some(Situation::AnsweredNot { cause, .. })
+                        if matches!(cause.situation(), Some(Situation::KeyMissing { .. })))
+                }
+                Err(Error::Ingested { .. }) => more,
+                Err(_) => !more || !moved,
+                Ok(_) => true,
+            };
+            ensure!(
+                told,
+                "refused at the call after {n}, with more behind {more}: {said:?}"
+            );
+            l.cat
+                .recompute(&l.own, Recompute::Function("shout".into()))
+                .await
+                .must("recomputing with the key store mended")?;
+        }
+    }
+    ensure!(named > 0, "no first window failed after its append");
     Ok(())
 }
 

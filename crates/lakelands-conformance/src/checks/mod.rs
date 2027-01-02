@@ -115,6 +115,7 @@ mod migrate;
 mod migrate_views;
 mod only;
 mod only_proposals;
+mod outages;
 mod paging;
 mod paths;
 mod pattern_tree;
@@ -1258,6 +1259,17 @@ pub const ALL: &[Check] = &[
     ingest_window::WINDOW_STAGE_TYPE_GRANTED,
     ingest_window::WINDOW_OTHER_PRINCIPAL,
     ingest_window::WINDOW_REOPENED,
+    outages::OUTAGE_INGEST_LATER_WINDOW,
+    outages::OUTAGE_REMOVAL_LATER_TURN,
+    outages::OUTAGE_PURGE_LATER_TURN,
+    outages::OUTAGE_FORGET_LATER_TURN,
+    outages::OUTAGE_WRITE_DESCRIBED,
+    outages::OUTAGE_SETTING_BUILD,
+    outages::OUTAGE_ERASE_VIEWS,
+    outages::OUTAGE_ERASE_UNFOLDED,
+    sealed_apart::OUTAGE_APART_KEY,
+    sealed_apart::OUTAGE_APART_ERASE,
+    sealed_apart::OUTAGE_APART_LANDING,
     ingest::REFERENCE_WITH_NUL,
     aging::MOVES_WHAT_HOLDS_FROM,
     aging::TWICE_IS_ONCE,
