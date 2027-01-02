@@ -1863,3 +1863,30 @@ async fn an_admitted_breach_is_asked_and_named_over_the_wire() {
     let landed = serde_json::to_value(landed.unwrap()).unwrap();
     assert_eq!(landed["breaches"], json!(["small"]), "{landed}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_preflights_value_types_cross_the_wire() {
+    use lakelands_api::ontology::{StorageKind, ValueTypeDecl};
+    use lakelands_conformance::fixture::{self as fx, Lake};
+    let store = common::memory_lake("finance", Limits::default()).await;
+    let state = fx::field("state", StorageKind::Text);
+    let bill = fx::type_decl("bill", vec![state.clone()]);
+    Lake::of(store.as_ref()).declare(bill).await.unwrap();
+    let (addr, keys) = common::serve(store.clone()).await;
+    let remote = common::remote(addr, store.lake(), keys).catalog(WriteContext::default());
+    // A fill only a value type new to the lake accepts.
+    let status = ValueTypeDecl {
+        one_of: vec!["paid".into()],
+        ..fx::value_type("status", StorageKind::Text)
+    };
+    let mut due = fx::field("due", StorageKind::Text);
+    due.ty.value_type = Some("status".into());
+    due.initial = Some(json!("paid"));
+    let mut to = fx::migration(fx::type_decl("bill", vec![state, due]));
+    to.fill = vec!["due".into()];
+    let who = owner(store.lake());
+    let with = remote.migrate_with(&who, vec![status], to.clone()).await;
+    with.expect("the value type reaches the store");
+    let without = remote.migrate(&who, to).await;
+    without.expect_err("no value type named `status`");
+}
