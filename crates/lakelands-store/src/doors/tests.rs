@@ -575,7 +575,7 @@ async fn a_read_made_again_at_its_rankings_position_computes_a_kept_view() {
     let found = |ty: &'static str| {
         let at = (Default::default(), None);
         let find = |r: &Reader<'_>| r.find(&TypeName::from(ty), &Default::default());
-        let found = reading(&lake, owner.clone(), at, Some(Some(then)), find);
+        let found = reading(&lake, owner.clone(), at, Some(Some(then)), true, find);
         match found.expect("a find").data {
             Found::Records { rows, .. } => rows.into_iter().map(|r| r.fields).collect::<Vec<_>>(),
             other => panic!("records, not {other:?}"),

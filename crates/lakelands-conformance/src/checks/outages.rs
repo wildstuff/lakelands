@@ -217,11 +217,11 @@ where
             fails[16].store(n, Ordering::SeqCst);
             fails[14].store(1, Ordering::SeqCst);
         } else {
-            fails[22].store(n + 1, Ordering::SeqCst);
+            fails[23].store(n + 1, Ordering::SeqCst);
         }
         let answer = write(n).await;
         let reached =
-            fails[22].swap(0, Ordering::SeqCst) == 0 && fails[14].load(Ordering::SeqCst) == 0;
+            fails[23].swap(0, Ordering::SeqCst) == 0 && fails[14].load(Ordering::SeqCst) == 0;
         fails[14].store(0, Ordering::SeqCst);
         fails[16].store(0, Ordering::SeqCst);
         // A write of its own folds what the failed one left unfolded, so
@@ -403,7 +403,7 @@ async fn an_erase_that_is_not_folded_names_the_last_position_it_appended(
         .must("ingesting a refused record")?;
     let before = head(store.as_ref()).await?;
     let selection = Selection::Quarantined(super::quarantine::qid("crm", "page", 0));
-    fails[22].store(1, Ordering::SeqCst);
+    fails[23].store(1, Ordering::SeqCst);
     let answer = store.erase_values(&selection, false, None, false).await;
     fails[14].store(0, Ordering::SeqCst);
     (store.erase_values(&selection, false, None, false).await).must("sending the erase again")?;

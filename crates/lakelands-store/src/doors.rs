@@ -37,7 +37,7 @@ use lakelands_api::{
 };
 
 use lakelands_api::error::{Case, Exchange, Remote, Seam, Situation};
-use lakelands_core::feed;
+use lakelands_core::{engines, feed};
 
 use crate::batch::Asked;
 use crate::exec::{self, Turn};
@@ -390,11 +390,13 @@ impl Drop for Doors {
 /// One read of `lake` by `who` at `at`, under the clock a cursor carries
 /// where it continues one, answered by `f`. One that ranks is given the
 /// head (025): as it stands, or at exactly the position `ranks` names.
+/// One that tells records is refused while [`engines::UNTOLD`] is true (071).
 fn reading<T>(
     lake: &Lake,
     who: Principal,
     (at, clock): Clocked,
     ranks: Option<Option<Position>>,
+    tells: bool,
     f: impl FnOnce(&Reader<'_>) -> Result<T>,
 ) -> Result<Reply<T>> {
     // The list comes from the view the read reads, so that a rename is in
@@ -404,6 +406,14 @@ fn reading<T>(
     let began = lake.timer();
     let asked = at.as_of.or(head);
     let view = lake.engine.view(asked)?;
+    // INTERIM: lakelands#2441
+    if tells
+        && let Some((_, stands)) = view.output(engines::UNTOLD, &Digest::zero())?
+        && stands == true
+    {
+        let lake = lake.id.to_string();
+        return Err(Error::unavailable(Situation::Rebuilding { lake }));
+    }
     let shape = lake.shape(view.as_ref())?;
     let then = view.position().unwrap_or(Position::GENESIS);
     // A search as of a position judges its rankings at the head, and a
@@ -547,7 +557,7 @@ impl Doors {
     {
         same_lake(&self.lake, who)?;
         let (lake, who) = (self.lake.clone(), who.clone());
-        exec::run(move || reading(&lake, who, at, None, f)).await
+        exec::run(move || reading(&lake, who, at, None, true, f)).await
     }
 
     /// A description `f` reads, of `ty` or of the lake where none: at the
@@ -571,7 +581,9 @@ impl Doors {
             Some(Err(drops)) => Some(drops),
             None => None,
         };
-        let read = self.read(who, (at, None), f).await?;
+        // A description tells no record, so an unfinished rebuild answers it.
+        let (lake, asked) = (self.lake.clone(), who.clone());
+        let read = exec::run(move || reading(&lake, asked, (at, None), None, false, f)).await?;
         let (position, (data, answered)) = (read.position, read.data);
         if let Some(drops) = drops {
             (self.lake).keep_described((who, ty), (drops, position), &data, answered);
@@ -605,7 +617,7 @@ impl Doors {
             loop {
                 let head = pulled.as_ref().and_then(Pulled::position);
                 let judge = |r: &Reader<'_>| f(r, pulled.take());
-                let read = reading(&lake, who.clone(), at, ranks.then_some(head), judge)?;
+                let read = reading(&lake, who.clone(), at, ranks.then_some(head), true, judge)?;
                 match read.data {
                     Ok(data) => {
                         let position = read.position;
@@ -2080,7 +2092,7 @@ fn followed(
     types: &[TypeName],
     events: &[lakelands_api::event::Event],
 ) -> Result<Vec<bool>> {
-    let read = reading(lake, who, Default::default(), None, |r| {
+    let read = reading(lake, who, Default::default(), None, true, |r| {
         types.iter().try_for_each(|ty| r.may_read(ty))?;
         let mut follower = r.follower()?;
         Ok(events

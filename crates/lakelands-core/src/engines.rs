@@ -1291,6 +1291,10 @@ pub fn chosen_mark(ty: &TypeName) -> String {
 /// drops the choice and the mark.
 pub const CHOSEN_THROUGH: &str = "chosen_through";
 
+/// The store's output row at genesis, under the zero digest: while true, no
+/// read that tells records is answered (071).
+pub const UNTOLD: &str = "sys:untold";
+
 /// The fields a type's order index keeps for the fold: those its setting
 /// names and those the lake chose, `building` ones too for the fold and
 /// not for a read. The setting and the lake share the rows field by

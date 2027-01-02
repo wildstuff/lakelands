@@ -1123,8 +1123,8 @@ catalog! {
         SealedNotRead { last: Position, cause: Box<Error> } => "the segment through position {last} is sealed and the next one is in the log's files, synced; this handle then failed to read on: {cause}",
         /// A compaction failed, and the projection is as it was.
         CompactFailed { lake: String, detail: Detail } => "lake `{lake}` could not be compacted, and its projection is as it was: {detail}",
-        /// Another handle has the projection being built beside the lake's open.
-        Rebuilding { lake: String } => "lake `{lake}`'s projection is being built beside it by another handle; nothing was changed, so try again once that build has ended",
+        /// The lake's projection is being rebuilt: another handle is building it, or it may hold what an act has taken.
+        Rebuilding { lake: String } => "lake `{lake}`'s projection is being rebuilt; nothing was changed, so try again once the rebuild has ended",
         /// No projection built beside the lake's is marked built for this lake by this build.
         NoScratch { lake: String } => "no projection built beside lake `{lake}`'s is marked built for this lake and this build's layout; nothing was changed",
         /// The projection built beside the lake's does not reach the log's tip and its hash.
