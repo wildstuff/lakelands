@@ -568,9 +568,12 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   **A limit of an erasure: a rebuild that is not finished**
   (`docs/decisions/071-a-rebuild-builds-beside-the-projection.md`). A
   rebuild normally folds beside the projection the lake answers from, and
-  no read sees it before it is swapped in. In three windows a read can
-  still answer a value an act erased (a forgetting, or values taken back
-  or erased):
+  no read sees it before it is swapped in. In three windows the
+  projection may hold a value an act erased (a forgetting, or values
+  taken back or erased), and every read that tells records is refused
+  `rebuilding`, on every handle and for the whole lake. Health, the raw
+  feed, `describe` and `describe_type` still answer. The refused read
+  changed nothing: try it again. An ordinary forget refuses no read.
   1. **A whole fold in place, while it runs.** The whole log is folded
      into the projection itself on an engine that keeps no scratch (the
      memory engine), on SQLite where another handle reads the projection,
@@ -578,31 +581,35 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
      any engine. Where such a fold meets an act it was not told of, a
      second fold follows, told the act: the upgrade's open and an open
      that finds no projection fold this way, while an open to rebuild that
-     can read the lists of acts folds once. A reader open on the
-     projection can answer the erased value. **It ends** when the second
-     fold does; once the open or `rebuild` has succeeded, no read answers
-     the value. One that fails partway leaves the second window.
+     can read the lists of acts folds once. Every such fold is refused,
+     whether or not the log holds an act. **It ends** when the second
+     fold does. One that fails partway leaves the second window.
   2. **A fold in place that stops before its end**, the first fold or the
      second, by a crash or by a returned error (a full disk, the key
-     store). It commits page by page, so what it committed stays. A
-     reader, or a standby that has not taken over, can answer the erased
-     value from it, and so can the handle whose fold stopped, a writer
-     that lost its lease among them, in its own reads. A fold beside is
+     store). It commits page by page, so what it committed stays, and a
+     reader, a standby that has not taken over and the handle whose fold
+     stopped refuse reads of it. A fold beside is
      not concerned: no read sees its scratch. **It ends** when the next to
      take the lease (a writer's open, a standby taking over, the writer
      that lost it, at its next write) has finished the fold and, where it
      met an act untold, folded the whole log again, told the act, which it
      does before it answers as the lease's holder. A handle whose
      `rebuild` failed and that keeps the lease finishes the fold at its
-     next write.
+     next write. A `compact` does not end it.
   3. **An upgrade that goes on from a build ahead** (SQLite and
      PostgreSQL). An act among the events written after the build's mark
      is folded with them, and the open swaps without folding the log again.
-     A read can answer the old value. **It ends** when the job beside the
-     writer has finished the act
+     **It ends** when the job beside the writer has finished the act
      (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`).
-     `lakelands build-ahead` run again after the act, before the upgrade,
-     leaves no such window.
+     **Run `lakelands build-ahead` again after an act**, before the
+     upgrade: it leaves no such window, and no read refused.
+  The refusal does not cover three cases. Between the emptying of a
+  projection and the commit of the fold's first page, a read can miss
+  records; it answers none that was erased. A fold an older release left
+  half done is not refused, and can answer an erased value until the next
+  to take the lease has finished it. And a read already running when a
+  whole fold in place begins can answer an erased value
+  (lakelands#2441).
   **Quarantining a refused record**
   (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`):
   an ingest with `IngestOpts::quarantine_refused` keeps a record
@@ -1045,7 +1052,7 @@ moment before, and opens a moment later.
   with the rest of the tail and does not cost the build: the open swaps,
   and the job beside the writer finishes the act
   (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`). Until it
-  has finished a forget or a removal, a read can answer the old value (the
+  has finished a forget or a removal, reads are refused `rebuilding` (the
   third window of **A limit of an erasure**, under **What a host
   implements**). Running
   `lakelands build-ahead` again after the act and before the upgrade

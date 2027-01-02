@@ -53,7 +53,7 @@ use crate::connect::{self, Db, Target};
 use crate::projection::{self, Buffer, HeadTypes, Names, PROJECTION_TABLES, RETIRED_TABLES};
 use crate::scratch;
 use crate::vector_index::{self, Builder, Pgvector, Touched};
-use crate::view::PgView;
+use crate::view::{self, PgView};
 use crate::{NAME, REBUILD_RATE, lease, lock, log};
 
 /// The open transaction of the fold: the latest position a put in it
@@ -927,9 +927,10 @@ impl LakeEngine for PgLake {
     }
 
     fn view(&self, as_of: Option<Position>) -> Result<Box<dyn ProjectionView + '_>> {
-        let folded = self.reading(|db| projection::folded(db, &self.names))?;
+        let (folded, untold) = self.reading(|db| view::folded_and_untold(db, &self.names))?;
         let at = engines::view_at(as_of, folded)?;
-        Ok(Box::new(PgView { lake: self, at }))
+        let (lake, untold) = (self, at.and(untold));
+        Ok(Box::new(PgView { lake, at, untold }))
     }
 
     /// One transaction's snapshot holds the position and every list. A

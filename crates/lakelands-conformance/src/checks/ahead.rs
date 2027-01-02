@@ -4,18 +4,21 @@
 //! goes on from that build and swaps it in.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use lakelands_api::Location;
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, LakeEngine, OpenMode};
 
 use super::erasable::{Keys, person, with};
 use super::standby::Planted;
+use super::untold::reads;
+use super::{Fails, failing};
 use crate::fixture::{doors, owner, source_record};
 use crate::prelude::*;
 
 check!(
     BUILT_AHEAD = a_lake_built_ahead_then_written_answers_as_rebuilt,
-    "071 (lakelands#1322): a lake's projection is built ahead beside the writer that holds it, through its head, while that writer, a release that keeps no scratch, goes on: it forgets a source and purges what another brought into a type after the build, and the writer's open of the layout before goes on from the build ahead and swaps it in, and the road beside it finishes the acts the build left owed (099), every record then answering with its provenance as a full rebuild of the same log does, the forgotten source's values and the purged records gone; a build ahead resumed past a removal of a source's values folds the whole log again, told the act, and the open that swaps it in answers as a full rebuild, the removed values gone; a rebuild cut short before its mark leaves none of an earlier build ahead, the next one folding the whole log; with no act after the build ahead the open folds only the events after it, and says how many; a removal of a source's values after the build ahead is folded, the open going on from the build ahead without folding the whole log again, and the road beside it finishing the act; on an engine that keeps no scratch the build ahead is refused as unbound and nothing is written",
+    "071 (lakelands#1322): a lake's projection is built ahead beside the writer that holds it, through its head, while that writer, a release that keeps no scratch, goes on: it forgets a source and purges what another brought into a type after the build, and the writer's open of the layout before goes on from the build ahead and swaps it in, and the road beside it finishes the acts the build left owed (099), every read refused as rebuilding while they are owed (071), and every record then answering with its provenance as a full rebuild of the same log does, the forgotten source's values and the purged records gone; a build ahead resumed past a removal of a source's values folds the whole log again, told the act, and the open that swaps it in answers as a full rebuild, the removed values gone; a rebuild cut short before its mark leaves none of an earlier build ahead, the next one folding the whole log; with no act after the build ahead the open folds only the events after it, and says how many; a removal of a source's values after the build ahead is folded, the open going on from the build ahead without folding the whole log again, and the road beside it finishing the act; on an engine that keeps no scratch the build ahead is refused as unbound and nothing is written",
     given
 );
 
@@ -102,6 +105,7 @@ async fn upgraded(
     built: Position,
     erased: Option<bool>,
     seams: Seams,
+    wrap: Option<crate::Wrap>,
 ) -> Result<Store, Failure> {
     let Some(location) = given.location.as_ref() else {
         return Err(Failure::new("the harness names no location of the lake"));
@@ -111,7 +115,10 @@ async fn upgraded(
         (given.lower)(location),
         "the harness marks the lake's projection one layout back"
     );
-    let store = (given.reopen)(store, seams).await;
+    let store = match wrap {
+        Some(wrap) => (given.fault)(store, seams, wrap).await,
+        None => (given.reopen)(store, seams).await,
+    };
     let store = store.doing("the upgrade's open")?;
     let why = store.rebuilt_at_open().unwrap_or_default();
     let folded = format!(
@@ -189,7 +196,24 @@ async fn a_lake_built_ahead_then_written_answers_as_rebuilt(store: Store, given:
         .await
         .must("ingesting from web again")?;
     drop(l);
-    let store = upgraded(store, &given, head, None, seams()).await?;
+    // Every commit that drops key states fails, so the acts the open takes
+    // up stay owed: the lake still holds what crm brought, and refuses to
+    // be read (071).
+    let fails = Fails::default();
+    fails[5].store(1_000_000, Ordering::SeqCst);
+    let held = Some(failing(&fails));
+    let store = upgraded(store, &given, head, Some(false), seams(), held).await?;
+    let read = reads(store.as_ref(), "p1", head).await;
+    ensure!(
+        read.iter().all(|r| matches!(
+            r.as_ref().err().and_then(Error::situation),
+            Some(Situation::Rebuilding { .. })
+        )),
+        "a lake upgraded from a build ahead that an act has outrun refuses every read while the \
+         act is owed: {read:?}"
+    );
+    let store = (given.reopen)(store, seams()).await;
+    let store = store.doing("the open that finishes the acts")?;
     let p2 = json!(["p2", {"id": "p2", "city": "Oslo", "note": "kept"}]);
     let p3 = json!(["p3", {"id": "p3", "name": "Cy", "city": "Oslo"}]);
     let i3 = json!(["i3", {"label": "i3"}]);
@@ -203,7 +227,7 @@ async fn a_lake_built_ahead_then_written_answers_as_rebuilt(store: Store, given:
     Lake::of(store.as_ref())
         .upsert("person", "p3", json!({"note": "tail"}))
         .await?;
-    let store = upgraded(store, &given, at, Some(false), seams()).await?;
+    let store = upgraded(store, &given, at, Some(false), seams(), None).await?;
     let p3 = json!(["p3", {"id": "p3", "name": "Cy", "city": "Oslo", "note": "tail"}]);
     let want = json!([[p2, p3.clone()], [i3]]);
     as_rebuilt(store.as_ref(), want, "with writes after the build ahead").await?;
@@ -218,7 +242,7 @@ async fn a_lake_built_ahead_then_written_answers_as_rebuilt(store: Store, given:
         .remove_values(&"web".into(), &all_of, false, None)
         .await;
     removed.must("removing web's values")?;
-    let store = upgraded(store, &given, at, Some(false), seams()).await?;
+    let store = upgraded(store, &given, at, Some(false), seams(), None).await?;
     let want = json!([[p2, p3], []]);
     finished(store.as_ref(), &want, "a removal after it").await?;
     // A removal before the build ahead resumes: it folds the whole log.
@@ -238,7 +262,7 @@ async fn a_lake_built_ahead_then_written_answers_as_rebuilt(store: Store, given:
     Lake::of(store.as_ref())
         .upsert("person", "p2", json!({"note": "after"}))
         .await?;
-    let store = upgraded(store, &given, head, Some(false), seams()).await?;
+    let store = upgraded(store, &given, head, Some(false), seams(), None).await?;
     let p2 = json!(["p2", {"id": "p2", "city": "Oslo", "note": "after"}]);
     let p3 = json!(["p3", {"id": "p3", "note": "tail"}]);
     let want = json!([[p2, p3], []]);

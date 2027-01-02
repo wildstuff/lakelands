@@ -26,7 +26,7 @@
 //! **Prepared statements.** A connection prepares each statement text
 //! once and keeps it, so a statement run again costs one round trip, not
 //! a parse and an execute. The texts are the engine's own, the schema's
-//! name and fixed SQL with every value bound as a parameter, so there are
+//! name, constants and fixed SQL with values bound as parameters, so there are
 //! as many as the engine has statements, for each lake a reader served.
 //! At [`PREPARED_MOST`] a connection lets one go for each it prepares,
 //! each time from the next place in its table, so no one statement goes

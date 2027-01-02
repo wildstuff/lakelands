@@ -655,12 +655,12 @@ async fn notes_at(cat: &dyn Catalog, who: &Principal, as_of: Option<Position>) -
 
 /// A rebuild folds the log a page at a time, each page committed. One that
 /// stops in its third page leaves the projection folded through the end of its
-/// second, and `head()` names that position: a read there, or at the head,
-/// answers as it did before the rebuild; a read past it (the head before the
-/// rebuild, or the third page's first position) is refused as out of range; and
-/// the next open folds the rest, after which every read answers as before.
+/// second, and `head()` names that position: a read there, or at the head, is
+/// refused as rebuilding (071); a read past it (the head before the rebuild,
+/// or the third page's first position) is refused as out of range; and the
+/// next open folds the rest, after which every read answers as before.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_rebuild_stopped_in_a_page_answers_through_the_last_page_and_the_next_open_finishes_it() {
+async fn a_rebuild_stopped_in_a_page_refuses_reads_until_the_next_open_finishes_it() {
     let (store, cat, who, l) = lake_with_switches().await;
     for i in 0..2600 {
         write(cat.as_ref(), &who, &format!("n{i:04}"))
@@ -673,9 +673,6 @@ async fn a_rebuild_stopped_in_a_page_answers_through_the_last_page_and_the_next_
         "the log spans three pages: {head}"
     );
     let second_page_end = Position(2 * PAGE - 1);
-    let at_page = notes_at(cat.as_ref(), &who, Some(second_page_end))
-        .await
-        .unwrap();
     let at_head = notes_at(cat.as_ref(), &who, None).await.unwrap();
 
     l.fail_from.store(2 * PAGE + 5, Ordering::SeqCst);
@@ -689,11 +686,14 @@ async fn a_rebuild_stopped_in_a_page_answers_through_the_last_page_and_the_next_
         second_page_end,
         "head() names the last position folded: the end of the second page"
     );
-    assert_eq!(
-        notes_at(cat.as_ref(), &who, None).await.unwrap(),
-        at_page,
-        "a read at the head answers the lake as of the second page's end"
-    );
+    for as_of in [None, Some(second_page_end)] {
+        let met = notes_at(cat.as_ref(), &who, as_of).await;
+        assert!(
+            matches!(&met, Err(Error::Unavailable { situation })
+                if matches!(**situation, Situation::Rebuilding { .. })),
+            "a read as of {as_of:?} meets the unfinished rebuild: {met:?}"
+        );
+    }
     for as_of in [Some(head), Some(Position(2 * PAGE))] {
         let past = notes_at(cat.as_ref(), &who, as_of).await;
         assert!(
@@ -707,14 +707,6 @@ async fn a_rebuild_stopped_in_a_page_answers_through_the_last_page_and_the_next_
             "a read as of {as_of:?}, past the last page folded, is out of range: {past:?}"
         );
     }
-    assert_eq!(
-        notes_at(cat.as_ref(), &who, Some(second_page_end))
-            .await
-            .unwrap(),
-        at_page,
-        "a read at the end of the last page folded answers as before the rebuild"
-    );
-
     l.fail_from.store(u64::MAX, Ordering::SeqCst);
     store.close().await.unwrap();
     drop((store, cat));

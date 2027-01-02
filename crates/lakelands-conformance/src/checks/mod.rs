@@ -194,6 +194,7 @@ mod triggers;
 mod undeclared;
 mod unique;
 mod unique_walk;
+mod untold;
 mod upgrade;
 mod upsert_preflight;
 mod valid_cells;
@@ -1719,6 +1720,7 @@ pub const ALL: &[Check] = &[
     text_compared::STORED,
     standby::STANDBY,
     standby::STANDBY_FAILED,
+    untold::UNTOLD,
     grid::GRID,
     metered::METERED,
     metered::METERED_FOLD_FROM,
