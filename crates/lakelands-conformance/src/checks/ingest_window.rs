@@ -260,6 +260,7 @@ async fn a_call_whose_options_differ_from_its_windows_opening_is_refused_and_dro
         ("all_or_nothing", json!(true)),
         ("conflicts_refuse_whole", json!(true)),
         ("defer_computed_fields", json!(true)),
+        ("defer_embeddings", json!(true)),
         ("commit_window", json!(2)),
         ("run", json!("run")),
     ] {
