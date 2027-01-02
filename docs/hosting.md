@@ -595,7 +595,7 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
      met an act untold, folded the whole log again, told the act, which it
      does before it answers as the lease's holder. A handle whose
      `rebuild` failed and that keeps the lease finishes the fold at its
-     next write.
+     next write. A `compact` does not end it.
   3. **An upgrade that goes on from a build ahead** (SQLite and
      PostgreSQL). An act among the events written after the build's mark
      is folded with them, and the open swaps without folding the log again.
@@ -608,7 +608,8 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   records; it answers none that was erased. A fold an older release left
   half done is not refused, and can answer an erased value until the next
   to take the lease has finished it. And a read already running when a
-  whole fold in place begins can answer an erased value.
+  whole fold in place begins can answer an erased value
+  (lakelands#2441).
   **Quarantining a refused record**
   (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`):
   an ingest with `IngestOpts::quarantine_refused` keeps a record

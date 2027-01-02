@@ -159,8 +159,13 @@ impl Lake {
             self.flush(w, view.as_ref(), &mut staged, events, owed)?;
             self.decide_whole(w, view.as_ref(), &mut staged)?;
             let ends = in_place && w.tip.as_ref().is_some_and(|t| t.0 == last.position);
-            if ends && (whole || self.unjudged()?) && !untold(view.as_ref(), &staged)? {
-                unjudged(false, last.position)?;
+            if ends && (whole || self.unjudged()?) {
+                // A told fold is judged with an act still owed, which keeps the refusal.
+                let owed = untold(view.as_ref(), &staged)?;
+                if w.rebuilding || !owed {
+                    unjudged(false, last.position)?;
+                    self.put_untold(owed)?;
+                }
             }
             staged.put_kept(projection)
         })()
@@ -1889,8 +1894,10 @@ pub(crate) enum Swapped {
 /// The store's own seam that says whether the whole log is being folded
 /// in place and not yet judged ([`Lake::met_untold`]): written with the
 /// first page, since an empty projection keeps no row, and `false` with
-/// the last page of a fold that met no act untold. Whoever takes the lease
-/// and finds it judges the fold before it answers ([`Lake::catch_up_in`]).
+/// the last page of a fold that met no act untold, or of a fold told the
+/// acts, one still owed then holding [`engines::UNTOLD`]. Whoever takes the
+/// lease and finds it judges the fold before it answers
+/// ([`Lake::catch_up_in`]).
 const UNJUDGED: &str = "sys:unjudged";
 
 /// Whether `view` under `staged` lists an act its fold met untold.

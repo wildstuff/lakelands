@@ -400,6 +400,7 @@ fn reading<T>(
     let began = lake.timer();
     let asked = at.as_of.or(head);
     let view = lake.engine.view(asked)?;
+    // INTERIM: lakelands#2441
     if tells
         && let Some((_, stands)) = view.output(engines::UNTOLD, &Digest::zero())?
         && stands == true

@@ -116,7 +116,9 @@ A crash between the two folds does not lose this. A scratch is marked
 built last, after it was judged, so one a crash left before that is
 unfit and is not gone on from. A whole fold in place keeps a row of the
 store's own, written with its first page and cleared with the last page
-of a fold that met no act untold. Whoever takes the lease and finds the
+of a fold that met no act untold, or of a rebuild in place, which is told
+the acts: an act it leaves owed keeps the reads refused until its restate
+lists it. Whoever takes the lease and finds the
 row, a writer's open, a standby taking over or a writer that lost its
 lease, goes on with the fold and, where it met an act untold, folds the
 whole log again, told, before it answers as the lease's holder. Until
@@ -168,7 +170,10 @@ not the log holds an act, since a fold does not know what it was not told
 before it meets it; cleared with the last page of a fold that met none, and
 written by an upgrade going on from a build ahead that an act has
 outrun, before the swap, where the act still waits for its job; the job
-clears it once no act waits. The writer's fold, the write path and the
+clears it once no act waits. A reclaim, a `compact`'s too, clears it
+only where no act is owed and no whole fold in place stands unjudged:
+over a half-folded projection it leaves the row, and the end of the next
+whole fold clears it. The writer's fold, the write path and the
 jobs do not ask it, nor do health, the raw feed, `describe` and
 `describe_type`, which answer no record from the projection. A read asks
 it once, of the view it opened; on PostgreSQL the view reads it in the

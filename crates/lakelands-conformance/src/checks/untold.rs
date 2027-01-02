@@ -13,12 +13,12 @@ use crate::prelude::*;
 
 check!(
     UNTOLD = a_read_that_meets_an_unfinished_rebuild_is_refused,
-    "071 (lakelands#2374): a fold of the whole log in place, while it runs and where it stopped before it was told the acts of removal, refuses get, find, query and a read as of an earlier position as rebuilding, on a standby too, while describe and health answer, until the next writer has folded it again; a forgetting on a whole lake refuses no read",
+    "071 (lakelands#2374): a fold of the whole log in place, while it runs and where it stopped before it was told the acts of removal, refuses get, find, query and a read as of an earlier position as rebuilding, on a standby too, while describe and health answer, until the next writer has folded it again, a compact before that notwithstanding; a forgetting on a whole lake refuses no read",
     given
 );
 
 /// The harness's engine with a projection that every open for writing
-/// finds empty.
+/// finds empty, and no scratch, so that a rebuild folds in place.
 struct Emptied(Arc<dyn EngineOpener>);
 
 impl EngineOpener for Emptied {
@@ -37,9 +37,6 @@ impl EngineOpener for Emptied {
             engine.projection().clear()?;
         }
         Ok(engine)
-    }
-    fn open_scratch(&self, at: &Location) -> lakelands_api::Result<Box<dyn LakeEngine>> {
-        self.0.open_scratch(at)
     }
 }
 
@@ -170,5 +167,45 @@ async fn a_read_that_meets_an_unfinished_rebuild_is_refused(store: Store, given:
         Ok(())
     })
     .await?;
-    forgotten(standby.as_ref(), "web", then).await
+    forgotten(standby.as_ref(), "web", then).await?;
+
+    // A rebuild stopped in its third page, and then a compact: the fold is
+    // not judged, so the compact leaves the reads refused.
+    let l = Lake::of(standby.as_ref());
+    for bulk in 0..6 {
+        let row = |i| source_record("person", &format!("b{bulk}-{i}"), json!({"name": "Bo"}));
+        let rows = (0..500).map(row).collect();
+        l.ingest("bulk", rows).await.must("ingesting many")?;
+    }
+    drop(l);
+    let whole = standby.head().await.must("reading the head")?;
+    let fails = Fails::default();
+    let faulty = failing(&fails);
+    let bare: crate::Wrap =
+        Arc::new(move |inner| faulty(Arc::new(Emptied(inner)) as Arc<dyn EngineOpener>));
+    let open = (given.fault)(standby, Seams::default(), bare.clone()).await;
+    let writer = open.doing("opening for writing")?;
+    // The jobs the open owes are looked for off the writer, and one found
+    // mid-rebuild finishes the fold: the look is made first, on the lake
+    // as the open folded it, and finds none.
+    pause(Duration::from_millis(500)).await;
+    // The clear and two pages are written; all from the third page fails.
+    fails[21].store(4, Ordering::SeqCst);
+    let stopped = writer.rebuild().await;
+    fails[21].store(0, Ordering::SeqCst);
+    let folded = writer.head().await.must("reading the head")?;
+    ensure!(
+        stopped.is_err() && folded > then && folded < whole,
+        "the rebuild stops part way: {stopped:?}, folded {folded} of {whole}"
+    );
+    writer.compact().await.must("compacting")?;
+    refused(writer.as_ref(), then, "after a compact").await?;
+    let open = (given.fault)(writer, Seams::default(), bare).await;
+    let writer = open.doing("opening for writing again")?;
+    let read = reads(writer.as_ref(), "p3", then).await;
+    ensure!(
+        read.iter().all(Result::is_ok),
+        "the next open for writing folds the lake, and reads answer: {read:?}"
+    );
+    Ok(())
 }

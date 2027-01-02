@@ -1631,6 +1631,8 @@ impl Lake {
     ) -> Result<()> {
         let projection = self.engine.projection();
         let at = crate::sealing::forgotten_at();
+        // A half-folded projection keeps its refusal: the next whole fold clears it.
+        let judged = !self.unjudged()?;
         projection.begin()?;
         let written = (|| {
             if !list.is_empty() {
@@ -1641,7 +1643,7 @@ impl Lake {
                 let (at, acts) = (crate::remove::removed_at(), crate::remove::list_value(acts));
                 projection.put_output(crate::remove::REMOVED, &at, &acts, head)?;
             }
-            if !list.values().chain(acts.values()).any(|s| s == "owed") {
+            if judged && !list.values().chain(acts.values()).any(|s| s == "owed") {
                 self.put_untold(false)?;
             }
             projection.commit(head)

@@ -2260,7 +2260,7 @@ belongs in the suite, not beside one engine:
 
 **untold**
 
-- `a_read_that_meets_an_unfinished_rebuild_is_refused` — 071 (lakelands#2374): a fold of the whole log in place, while it runs and where it stopped before it was told the acts of removal, refuses get, find, query and a read as of an earlier position as rebuilding, on a standby too, while describe and health answer, until the next writer has folded it again; a forgetting on a whole lake refuses no read
+- `a_read_that_meets_an_unfinished_rebuild_is_refused` — 071 (lakelands#2374): a fold of the whole log in place, while it runs and where it stopped before it was told the acts of removal, refuses get, find, query and a read as of an earlier position as rebuilding, on a standby too, while describe and health answer, until the next writer has folded it again, a compact before that notwithstanding; a forgetting on a whole lake refuses no read
 
 **grid**
 
