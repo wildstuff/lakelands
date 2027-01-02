@@ -174,7 +174,9 @@ pub(crate) fn owed(_lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dy
             }
         }
     }
-    owed.extend(series_owed(_lake, view)?);
+    for (ty, _) in lacking(view, &declared)? {
+        owed.push(Box::new(Build::new(ty, Kind::Series)));
+    }
     kept.sort_by_key(|(depth, _)| *depth);
     drops.sort_by_key(|(depth, _)| *depth);
     owed.extend(
@@ -189,26 +191,26 @@ pub(crate) fn owed(_lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dy
     Ok(owed)
 }
 
-/// The series builds owed, one for each type [`series_wanted`] names: an
+/// The series builds owed, one for each type [`lacking`] names: an
 /// open's, and a declaration's, whose answer does not wait for them.
 pub(crate) fn series_owed(_lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dyn Job>>> {
-    Ok((series_wanted(view)?.into_iter())
+    Ok((lacking(view, &view.declarations()?)?.into_iter())
         .map(|(ty, _)| Box::new(Build::new(ty, Kind::Series)) as Box<dyn Job>)
         .collect())
 }
 
-/// The derived field a pair's rows are kept under.
 fn field(p: &SeriesPair) -> FieldName {
     series_field(p.order.as_str(), p.series.as_str()).into()
 }
 
+type Lacking = Vec<(TypeName, Vec<FieldName>)>;
+
 /// Each type with a series pair building, or one asked for that a
 /// projection built before holds no mark of; and the fields of the latter.
-fn series_wanted(view: &dyn ProjectionView) -> Result<Vec<(TypeName, Vec<FieldName>)>> {
-    let declared = view.declarations()?;
+fn lacking(view: &dyn ProjectionView, declared: &[Declared]) -> Result<Lacking> {
     let reads = engines::DeclaredFor::of(declared.iter().map(|d| &d.declaration));
     let mut out = Vec::new();
-    for d in &declared {
+    for d in declared {
         let Declaration::Type(t) = &d.declaration else {
             continue;
         };
@@ -439,14 +441,12 @@ impl Job for Build {
             // and its cursor is none again: the rows the take-back
             // cleared lie before the key in hand.
             Kind::Series => {
-                // A projection built before holds no mark of its triggers'
-                // pairs: started under the writer, so a setting written
-                // since the job was sent decides.
+                // A projection built before holds no mark of a trigger's
+                // pair: started under the writer, so a later setting decides.
                 if self.fields.is_empty() {
                     let view = t.engine.view(None)?;
-                    let wanted = series_wanted(&*view)?;
-                    let mine = wanted.into_iter().filter(|(ty, _)| *ty == self.ty);
-                    for field in mine.flat_map(|(_, missing)| missing) {
+                    let all = lacking(&*view, &view.declarations()?)?.into_iter();
+                    for field in all.filter(|(ty, _)| *ty == self.ty).flat_map(|(_, m)| m) {
                         let start = Choose::Start(field);
                         t.engine.projection().choose_order(&self.ty, &start)?;
                     }
