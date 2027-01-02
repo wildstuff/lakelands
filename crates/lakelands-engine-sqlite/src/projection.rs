@@ -783,7 +783,8 @@ pub(crate) fn choose_order(
     // A series pair's derived field is kept in the type's `series.` row,
     // not in `Chosen`: its own road fills it from the pair (097 §The
     // series index).
-    if let Some(field) = chosen_field(step).filter(|f| engines::is_series_field(f)) {
+    let field = engines::chosen_field(step);
+    if engines::is_series_field(field) {
         return choose_series(conn, ty, step, field);
     }
     // A kept name is built as the view it keeps, as a host's setting for
@@ -800,28 +801,13 @@ pub(crate) fn choose_order(
     )?;
     let named =
         engines::sorted_fields(ty, &decl, setting.as_ref().and_then(engines::setting_value));
-    let sortable = |f: &FieldName| {
-        (decl.fields.iter()).any(|d| d.name == *f && lakelands_api::seam::sortable(&d.ty.kind))
-    };
     let mut chosen = chosen_of(conn, ty)?;
     // A field a host's setting names is filled by its own build, field by
     // field; the setting and the lake share the rows, and a step on any
-    // other field is the lake's.
-    let setting_build = matches!(
-        step,
-        Choose::Fill { field, .. } | Choose::Keep(field)
-            if chosen.setting_building.contains(field)
-    );
-    let names_field = match step {
-        Choose::Start(f) | Choose::Keep(f) => named.contains(f),
-        Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => named.contains(field),
-    };
-    // Nothing is chosen on a lake a writer that keeps no chosen field
-    // folded past, before a writer's open drops what it left.
-    if matches!(step, Choose::Start(f) if !sortable(f))
-        || (names_field && !setting_build)
-        || !chosen_held(conn)?
-    {
+    // other field is the lake's. Nothing is chosen on a lake a writer that
+    // keeps no chosen field folded past, before a writer's open drops what
+    // it left.
+    if engines::choose_refused(&decl, &named, &chosen, step) || !chosen_held(conn)? {
         return Ok(None);
     }
     if !engines::chosen_after(&mut chosen, step) {
@@ -866,14 +852,6 @@ pub(crate) fn choose_order(
     ended(conn, done)
 }
 
-/// The field a step of choosing names.
-fn chosen_field(step: &Choose) -> Option<&FieldName> {
-    match step {
-        Choose::Start(f) | Choose::Keep(f) => Some(f),
-        Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => Some(field),
-    }
-}
-
 /// One step of a series pair's build, in a transaction of its own that
 /// moves no position: the pair's state is kept in `series.<type>`, and its
 /// rows under the derived field of `field`.
@@ -883,16 +861,8 @@ fn choose_series(
     step: &Choose,
     field: &FieldName,
 ) -> Result<Option<RecordKey>> {
-    let Some((order, series)) = lakelands_api::seam::split_series_field(field.as_str()) else {
+    let Some(pair) = engines::series_pair(field) else {
         return Ok(None);
-    };
-    let pair = lakelands_api::engine::SeriesPair {
-        series: FieldName::from(series),
-        order: FieldName::from(order),
-    };
-    let without = |state: &mut SeriesState| {
-        state.kept.retain(|p| p != &pair);
-        state.building.retain(|p| p != &pair);
     };
     conn.execute_batch("BEGIN IMMEDIATE").map_err(sql)?;
     let done = (|| {
@@ -903,10 +873,7 @@ fn choose_series(
         let building = state.building.contains(&pair);
         match step {
             Choose::Start(_) => {
-                if !state.kept.contains(&pair) && !state.building.contains(&pair) {
-                    state.building.push(pair.clone());
-                    state.started += 1;
-                }
+                engines::series_start(&mut state, pair);
                 set_series(conn, ty, &state)?;
                 Ok(None)
             }
@@ -920,10 +887,7 @@ fn choose_series(
             },
             Choose::Keep(_) => {
                 if building {
-                    state.building.retain(|p| p != &pair);
-                    if !state.kept.contains(&pair) {
-                        state.kept.push(pair.clone());
-                    }
+                    engines::series_keep(&mut state, &pair);
                     set_series(conn, ty, &state)?;
                 }
                 Ok(None)
@@ -937,7 +901,7 @@ fn choose_series(
             } => {
                 let last = drop_chosen(conn, ty, field, after.as_ref(), *limit)?;
                 if last.is_none() {
-                    without(&mut state);
+                    engines::series_gone(&mut state, &pair);
                     set_series(conn, ty, &state)?;
                 }
                 Ok(last)
@@ -1134,9 +1098,7 @@ pub(crate) fn rebuild_sorted(conn: &Connection, ty: &TypeName, through: Position
     // and its choice of the type's other fields shares the rebuilt rows.
     if let Some(named) = named.filter(|n| !n.is_empty()) {
         let mut chosen = chosen_of(conn, ty)?;
-        chosen.kept.retain(|f| !named.contains(f));
-        chosen.building.retain(|f| !named.contains(f));
-        chosen.dropping.retain(|f| !named.contains(f));
+        engines::take_named(&mut chosen, &named);
         set_chosen(conn, ty, &chosen)?;
     }
     let fields = sorted_fields(conn, ty, decl.as_ref(), true)?;
@@ -1145,6 +1107,18 @@ pub(crate) fn rebuild_sorted(conn: &Connection, ty: &TypeName, through: Position
     }
     // A kept name's rows order by its view's kinds.
     let decl = type_at(conn, &engines::ordered_as(ty), None)?;
+    refill_sorted(conn, ty, &fields, decl.as_ref())?;
+    set_sorted(conn, ty, Some(through))
+}
+
+/// Write the rows `fields` keep of `ty`'s head records, under `decl`'s
+/// kinds.
+fn refill_sorted(
+    conn: &Connection,
+    ty: &TypeName,
+    fields: &[FieldName],
+    decl: Option<&TypeDecl>,
+) -> Result<()> {
     // A page of the type at a time, so the pass holds a page, not the type.
     let mut after = String::new();
     loop {
@@ -1154,7 +1128,7 @@ pub(crate) fn rebuild_sorted(conn: &Connection, ty: &TypeName, through: Position
             params![ty.as_str(), after],
         )?;
         for r in &page {
-            for (field, sort_key) in engines::order_rows(&fields, decl.as_ref(), r) {
+            for (field, sort_key) in engines::order_rows(fields, decl, r) {
                 let q = "INSERT INTO sort_index (ty, field, key, sort_key) VALUES (?1, ?2, ?3, ?4)";
                 run(
                     conn,
@@ -1165,10 +1139,9 @@ pub(crate) fn rebuild_sorted(conn: &Connection, ty: &TypeName, through: Position
             after = r.key.to_string();
         }
         if page.len() < 1024 {
-            break;
+            return Ok(());
         }
     }
-    set_sorted(conn, ty, Some(through))
 }
 
 /// Mark `ty`'s order index kept through `through`; with none, drop its
@@ -1811,9 +1784,6 @@ fn start_sorted(conn: &Connection, ty: &TypeName) -> Result<()> {
         .map(|d| engines::sorted_fields(ty, d, setting.as_ref().and_then(engines::setting_value)))
         .unwrap_or_default();
     let mut chosen = chosen_of(conn, ty)?;
-    chosen.kept.retain(|f| !named.contains(f));
-    chosen.building.retain(|f| !named.contains(f));
-    let mut dropping = std::mem::take(&mut chosen.dropping);
     // A series pair's derived field is the host's setting's, not a field
     // of the order index the lake chose: it is never marked dropping here.
     let rows: Vec<FieldName> = column(
@@ -1822,15 +1792,7 @@ fn start_sorted(conn: &Connection, ty: &TypeName) -> Result<()> {
         [ty.as_str()],
         |f: String| Ok(FieldName::from(f)),
     )?;
-    for f in rows {
-        let held = chosen.kept.contains(&f) || chosen.building.contains(&f);
-        if !named.contains(&f) && !held && !dropping.contains(&f) {
-            dropping.push(f);
-        }
-    }
-    dropping.retain(|f| !named.contains(f));
-    chosen.dropping = dropping;
-    chosen.setting_building = named;
+    engines::set_named(&mut chosen, named, rows);
     set_chosen(conn, ty, &chosen)?;
     if !chosen.setting_building.is_empty() {
         if sorted(conn, ty)?.is_none() {
@@ -1896,28 +1858,7 @@ fn rebuild_series(conn: &Connection, ty: &TypeName) -> Result<()> {
     if fields.is_empty() {
         return Ok(());
     }
-    let mut after = String::new();
-    loop {
-        let page = records(
-            conn,
-            concat!(heads!(), " AND k.key > ?2 ORDER BY k.key LIMIT 1024"),
-            params![ty.as_str(), after],
-        )?;
-        for r in &page {
-            for (field, sort_key) in engines::order_rows(&fields, decl.as_ref(), r) {
-                let q = "INSERT INTO sort_index (ty, field, key, sort_key) VALUES (?1, ?2, ?3, ?4)";
-                run(
-                    conn,
-                    q,
-                    params![ty.as_str(), field.as_str(), r.key.as_str(), sort_key],
-                )?;
-            }
-            after = r.key.to_string();
-        }
-        if page.len() < 1024 {
-            return Ok(());
-        }
-    }
+    refill_sorted(conn, ty, &fields, decl.as_ref())
 }
 
 /// Mark the fields `ty`'s `lookup_index` setting asks the exact-text

@@ -589,15 +589,18 @@ pub fn outside_aggregates<'e>(e: &'e Expr, out: &mut Vec<&'e [FieldName]>) {
 }
 
 impl Expr {
-    /// Whether no set of members passes it as a set rule, the empty one
-    /// included: found of a `count()` compared with a whole number that no
-    /// count can meet, in a conjunct, or in every branch of a disjunction.
+    /// [`Expr::set_never_passes_in`] for a rule that is not read once per
+    /// group.
+    #[deprecated(since = "0.46.0", note = "use `set_never_passes_in(false)`")]
     pub fn set_never_passes(&self) -> bool {
         self.set_never_passes_in(false)
     }
 
-    /// [`Expr::set_never_passes`] for a rule read once per group when
-    /// `grouped`: a group holds a member, so the least count is 1.
+    /// Whether no set of members passes it as a set rule, the empty one
+    /// included: found of a `count()` compared with a whole number that no
+    /// count can meet, in a conjunct, or in every branch of a disjunction.
+    /// `grouped` says the rule is read once per group: a group holds a
+    /// member, so the least count is 1.
     pub fn set_never_passes_in(&self, grouped: bool) -> bool {
         let least = if grouped { 1.0 } else { 0.0 };
         match self {

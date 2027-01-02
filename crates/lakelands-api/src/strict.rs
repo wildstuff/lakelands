@@ -256,6 +256,7 @@ pub fn from_value<T: DeserializeOwned>(
 }
 
 /// Reads each of a list's members strictly, in [`read`]'s words.
+#[deprecated(since = "0.46.0", note = "use `strict::read::<Vec<T>>`")]
 pub fn read_slice<T: DeserializeOwned>(
     value: Value,
 ) -> Result<Vec<T>, serde_path_to_error::Error<Fault>> {

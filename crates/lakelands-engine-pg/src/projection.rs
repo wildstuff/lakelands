@@ -55,9 +55,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use lakelands_api::engine::{
-    Applied, Choose, Chosen, Declared, Look, SeriesPair, SeriesState, TextCounts,
-};
+use lakelands_api::engine::{Applied, Choose, Chosen, Declared, Look, SeriesState, TextCounts};
 use lakelands_api::error::Result;
 use lakelands_api::id::{FieldName, Position, RecordKey, TypeName};
 use lakelands_api::ontology::{StorageKind, TypeDecl};
@@ -836,14 +834,6 @@ fn set_series(db: &mut Db, names: &Names, ty: &TypeName, state: &SeriesState) ->
     )
 }
 
-/// The field a step of choosing names.
-fn chosen_field(step: &Choose) -> Option<&FieldName> {
-    match step {
-        Choose::Start(f) | Choose::Keep(f) => Some(f),
-        Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => Some(field),
-    }
-}
-
 /// One step of a series pair's build, in a transaction of its own that
 /// moves no position: the pair's state is kept in `series.<type>`, and its
 /// rows under the derived field of `field`.
@@ -854,12 +844,8 @@ fn choose_series(
     step: &Choose,
     field: &FieldName,
 ) -> Result<Option<RecordKey>> {
-    let Some((order, series)) = lakelands_api::seam::split_series_field(field.as_str()) else {
+    let Some(pair) = engines::series_pair(field) else {
         return Ok(None);
-    };
-    let pair = SeriesPair {
-        series: FieldName::from(series),
-        order: FieldName::from(order),
     };
     db.batch("BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL synchronous_commit = off")?;
     let done = (|| {
@@ -868,16 +854,9 @@ fn choose_series(
         // setting put back beside the writer takes the pair back, whole, in
         // that write, and the part in hand must not fill it again.
         let building = state.building.contains(&pair);
-        let without = |state: &mut SeriesState| {
-            state.kept.retain(|p| p != &pair);
-            state.building.retain(|p| p != &pair);
-        };
         match step {
             Choose::Start(_) => {
-                if !state.kept.contains(&pair) && !state.building.contains(&pair) {
-                    state.building.push(pair.clone());
-                    state.started += 1;
-                }
+                engines::series_start(&mut state, pair);
                 set_series(db, names, ty, &state)?;
                 Ok(None)
             }
@@ -891,10 +870,7 @@ fn choose_series(
             },
             Choose::Keep(_) => {
                 if building {
-                    state.building.retain(|p| p != &pair);
-                    if !state.kept.contains(&pair) {
-                        state.kept.push(pair.clone());
-                    }
+                    engines::series_keep(&mut state, &pair);
                     set_series(db, names, ty, &state)?;
                 }
                 Ok(None)
@@ -908,7 +884,7 @@ fn choose_series(
             } => {
                 let last = drop_chosen(db, names, ty, field, after.as_ref(), *limit)?;
                 if last.is_none() {
-                    without(&mut state);
+                    engines::series_gone(&mut state, &pair);
                     set_series(db, names, ty, &state)?;
                 }
                 Ok(last)
@@ -929,7 +905,8 @@ pub(crate) fn choose_order(
     // A series pair's derived field is kept in the type's `series.` row,
     // not in `Chosen`: its own road fills it from the pair (097 §The
     // series index).
-    if let Some(field) = chosen_field(step).filter(|f| engines::is_series_field(f)) {
+    let field = engines::chosen_field(step);
+    if engines::is_series_field(field) {
         return choose_series(db, names, ty, step, field);
     }
     let setting = head_record(
@@ -947,23 +924,11 @@ pub(crate) fn choose_order(
     };
     let named =
         engines::sorted_fields(ty, &decl, setting.as_ref().and_then(engines::setting_value));
-    let sortable = |f: &FieldName| {
-        (decl.fields.iter()).any(|d| d.name == *f && lakelands_api::seam::sortable(&d.ty.kind))
-    };
     let mut chosen = chosen_of(db, names, ty)?;
     // A field a host's setting names is filled by its own build, field by
     // field; the setting and the lake share the rows, and a step on any
     // other field is the lake's.
-    let setting_build = matches!(
-        step,
-        Choose::Fill { field, .. } | Choose::Keep(field)
-            if chosen.setting_building.contains(field)
-    );
-    let names_field = match step {
-        Choose::Start(f) | Choose::Keep(f) => named.contains(f),
-        Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => named.contains(field),
-    };
-    if matches!(step, Choose::Start(f) if !sortable(f)) || (names_field && !setting_build) {
+    if engines::choose_refused(&decl, &named, &chosen, step) {
         return Ok(None);
     }
     // Nothing is chosen on a lake a writer that keeps no chosen field
@@ -1036,9 +1001,6 @@ pub(crate) fn mark_sorted(db: &mut Db, names: &Names, ty: &TypeName) -> Result<(
     let named =
         engines::sorted_fields(ty, &decl, setting.as_ref().and_then(engines::setting_value));
     let mut chosen = chosen_of(db, names, ty)?;
-    chosen.kept.retain(|f| !named.contains(f));
-    chosen.building.retain(|f| !named.contains(f));
-    let mut dropping = std::mem::take(&mut chosen.dropping);
     let rows = db.query(
         &format!(
             "SELECT DISTINCT field FROM {} WHERE ty = $1 AND position(chr(31) IN field) = 0",
@@ -1046,16 +1008,10 @@ pub(crate) fn mark_sorted(db: &mut Db, names: &Names, ty: &TypeName) -> Result<(
         ),
         &[&ty.as_str()],
     )?;
-    for row in &rows {
-        let f = FieldName::from(row.get::<_, String>(0));
-        let held = chosen.kept.contains(&f) || chosen.building.contains(&f);
-        if !named.contains(&f) && !held && !dropping.contains(&f) {
-            dropping.push(f);
-        }
-    }
-    dropping.retain(|f| !named.contains(f));
-    chosen.dropping = dropping;
-    chosen.setting_building = named;
+    let written = (rows.iter())
+        .map(|r| FieldName::from(r.get::<_, String>(0)))
+        .collect();
+    engines::set_named(&mut chosen, named, written);
     set_chosen(db, names, ty, &chosen)?;
     if chosen.setting_building.is_empty() {
         if chosen.kept.is_empty() && chosen.building.is_empty() && chosen.dropping.is_empty() {
@@ -1231,32 +1187,10 @@ fn fill_chosen(
 ) -> Result<Option<RecordKey>> {
     let after = after.map_or("", RecordKey::as_str);
     let page = head_records_after(db, names, ty, after, i64::from(limit))?;
-    let (mut fields, mut keys, mut sort_keys) = (Vec::new(), Vec::new(), Vec::new());
     let decl = type_at(db, names, &engines::ordered_as(ty), None)?;
-    for r in &page {
-        for (field, sort_key) in engines::order_rows(std::slice::from_ref(field), decl.as_ref(), r)
-        {
-            fields.push(field.as_str().to_owned());
-            keys.push(r.key.as_str().to_owned());
-            sort_keys.push(sort_key);
-        }
-    }
-    let all: Vec<&str> = page.iter().map(|r| r.key.as_str()).collect();
-    db.execute(
-        &format!(
-            "DELETE FROM {} WHERE ty = $1 AND field = $2 AND key = ANY($3)",
-            names.t("sort_index")
-        ),
-        &[&ty.as_str(), &field.as_str(), &all],
-    )?;
-    db.execute(
-        &format!(
-            "INSERT INTO {} (ty, field, key, sort_key) \
-             SELECT $1, * FROM unnest($2::text[], $3::text[], $4::bytea[])",
-            names.t("sort_index"),
-        ),
-        &[&ty.as_str(), &fields, &keys, &sort_keys],
-    )?;
+    clear_sort_rows(db, names, ty, field, &page)?;
+    let fields = std::slice::from_ref(field);
+    put_sort_rows(db, names, ty, fields, decl.as_ref(), &page)?;
     Ok(page
         .last()
         .map(|r| r.key.clone())
@@ -1276,6 +1210,21 @@ fn drop_chosen(
 ) -> Result<Option<RecordKey>> {
     let after = after.map_or("", RecordKey::as_str);
     let page = head_records_after(db, names, ty, after, i64::from(limit))?;
+    clear_sort_rows(db, names, ty, field, &page)?;
+    Ok(page
+        .last()
+        .map(|r| r.key.clone())
+        .filter(|_| page.len() == limit as usize))
+}
+
+/// Delete the `field`'s rows of the records of `page`.
+fn clear_sort_rows(
+    db: &mut Db,
+    names: &Names,
+    ty: &TypeName,
+    field: &FieldName,
+    page: &[StoredRecord],
+) -> Result<()> {
     let all: Vec<&str> = page.iter().map(|r| r.key.as_str()).collect();
     db.execute(
         &format!(
@@ -1284,10 +1233,36 @@ fn drop_chosen(
         ),
         &[&ty.as_str(), &field.as_str(), &all],
     )?;
-    Ok(page
-        .last()
-        .map(|r| r.key.clone())
-        .filter(|_| page.len() == limit as usize))
+    Ok(())
+}
+
+/// Write the rows `fields` keep of the records of `page`, in one statement;
+/// how many it wrote.
+fn put_sort_rows(
+    db: &mut Db,
+    names: &Names,
+    ty: &TypeName,
+    fields: &[FieldName],
+    decl: Option<&TypeDecl>,
+    page: &[StoredRecord],
+) -> Result<u64> {
+    let (mut found, mut keys, mut sort_keys) = (Vec::new(), Vec::new(), Vec::new());
+    for r in page {
+        for (field, sort_key) in engines::order_rows(fields, decl, r) {
+            found.push(field.as_str().to_owned());
+            keys.push(r.key.as_str().to_owned());
+            sort_keys.push(sort_key);
+        }
+    }
+    db.execute(
+        &format!(
+            "INSERT INTO {} (ty, field, key, sort_key) \
+             SELECT $1, * FROM unnest($2::text[], $3::text[], $4::bytea[])",
+            names.t("sort_index"),
+        ),
+        &[&ty.as_str(), &found, &keys, &sort_keys],
+    )?;
+    Ok(keys.len() as u64)
 }
 
 /// The declarations at the head.
@@ -1569,22 +1544,7 @@ pub(crate) fn rebuild_series(db: &mut Db, names: &Names, ty: &TypeName) -> Resul
         let page = head_records_after(db, names, ty, &after, REBUILD_PAGE)?;
         let Some(last) = page.last() else { break };
         after = last.key.to_string();
-        let (mut found, mut keys, mut sort_keys) = (Vec::new(), Vec::new(), Vec::new());
-        for r in &page {
-            for (field, sort_key) in engines::order_rows(&fields, Some(&decl), r) {
-                found.push(field.as_str().to_owned());
-                keys.push(r.key.as_str().to_owned());
-                sort_keys.push(sort_key);
-            }
-        }
-        db.execute(
-            &format!(
-                "INSERT INTO {} (ty, field, key, sort_key) \
-                 SELECT $1, * FROM unnest($2::text[], $3::text[], $4::bytea[])",
-                names.t("sort_index"),
-            ),
-            &[&ty.as_str(), &found, &keys, &sort_keys],
-        )?;
+        put_sort_rows(db, names, ty, &fields, Some(&decl), &page)?;
         if (page.len() as i64) < REBUILD_PAGE {
             break;
         }
@@ -1630,9 +1590,7 @@ pub(crate) fn rebuild_sorted(
     // and its choice of the type's other fields shares the rebuilt rows.
     if let Some(named) = named.filter(|n| !n.is_empty()) {
         let mut chosen = chosen_of(db, names, ty)?;
-        chosen.kept.retain(|f| !named.contains(f));
-        chosen.building.retain(|f| !named.contains(f));
-        chosen.dropping.retain(|f| !named.contains(f));
+        engines::take_named(&mut chosen, &named);
         set_chosen(db, names, ty, &chosen)?;
         head = head_type(db, names, ty)?;
     }
@@ -1645,23 +1603,7 @@ pub(crate) fn rebuild_sorted(
         let page = head_records_after(db, names, ty, &after, REBUILD_PAGE)?;
         let Some(last) = page.last() else { break };
         after = last.key.to_string();
-        let (mut fields, mut keys, mut sort_keys) = (Vec::new(), Vec::new(), Vec::new());
-        for r in &page {
-            for (field, sort_key) in engines::order_rows(&head.sorted, head.order.as_ref(), r) {
-                fields.push(field.as_str().to_owned());
-                keys.push(r.key.as_str().to_owned());
-                sort_keys.push(sort_key);
-            }
-        }
-        db.execute(
-            &format!(
-                "INSERT INTO {} (ty, field, key, sort_key) \
-                 SELECT $1, * FROM unnest($2::text[], $3::text[], $4::bytea[])",
-                names.t("sort_index"),
-            ),
-            &[&ty.as_str(), &fields, &keys, &sort_keys],
-        )?;
-        rows += keys.len() as u64;
+        rows += put_sort_rows(db, names, ty, &head.sorted, head.order.as_ref(), &page)?;
         if (page.len() as i64) < REBUILD_PAGE {
             break;
         }
