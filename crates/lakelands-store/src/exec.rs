@@ -24,6 +24,7 @@
 use std::any::Any;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 
 use lakelands_api::Result;
@@ -239,6 +240,10 @@ impl Holding {
             // An entry closed with its erase owes the restate an erase
             // owes (115).
             crate::road::resume(&lake, &[crate::remove::settle_owed]);
+        }
+        // A declared trigger's series pairs are built beside the writer.
+        if lake.declared.swap(false, Ordering::AcqRel) {
+            crate::road::resume(&lake, &[crate::build::series_owed]);
         }
     }
 

@@ -280,6 +280,9 @@ impl Lake {
         // Published only once the fold has committed: a position `head()`
         // answers is one a read can be answered at, on every engine.
         self.publish(w);
+        if events.iter().any(|e| declares(&e)) {
+            self.declared.store(true, Ordering::Release);
+        }
         Ok(events)
     }
 }

@@ -160,7 +160,7 @@ impl<'a> Reader<'a> {
         let setting = set(core_engines::sort_index_key(&ordered));
         t.lifecycle.sorted = core_engines::sorted_fields(&ordered, decl, setting);
         t.lifecycle.sorted.retain(seen);
-        // The series pairs the type's setting asks for, told to a holder of
+        // The type's series pairs, told to a holder of
         // `schema` who reads both fields, at the head only, as `chosen` is;
         // a pair taken back leaves the list
         // (`docs/decisions/097-a-read-in-a-window-walks-its-window.md` §How
@@ -174,6 +174,8 @@ impl<'a> Reader<'a> {
                 && seen(&p.series)
                 && seen(&p.order)
         };
+        let key = core_engines::series_index_key(&t.name);
+        let by_lake = self.sight.setting_told(&key) && !settings.contains_key(&key);
         t.series = pairs
             .kept
             .iter()
@@ -189,6 +191,7 @@ impl<'a> Reader<'a> {
                 series: p.series.clone(),
                 order: p.order.clone(),
                 state,
+                by_lake,
             })
             .collect();
         // What the lake chose by itself, told like the pages it sorted

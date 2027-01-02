@@ -414,6 +414,7 @@ impl Projection {
         // series pair goes back to `Start`, since the declaration may have
         // dropped or changed a field its rows were filled under.
         let mut redeclared = BTreeSet::new();
+        let mut declared = false;
         for put in puts {
             match &put {
                 Put::DroppedRecord(ty, key) => drop(records.insert((ty.clone(), key.clone()))),
@@ -449,6 +450,7 @@ impl Projection {
                     }
                 }
                 Put::Declaration(d) => {
+                    declared = true;
                     // A type declared again in the shape its records are
                     // indexed under leaves them alone.
                     let t = match &d.declaration {
@@ -486,13 +488,12 @@ impl Projection {
         // A pair's state comes before the records are indexed: a write
         // keeps a started pair's rows, and a declaration starts the pairs
         // a setting folded before it named, so the reindex writes theirs.
-        for ty in redeclared {
-            let mut state = self.series_state(&ty);
+        for ty in &redeclared {
+            let mut state = self.series_state(ty);
             if !state.kept.is_empty() {
                 state.building.append(&mut state.kept);
-                self.set_series(&ty, &state);
+                self.set_series(ty, &state);
             }
-            self.mark_series(&ty);
         }
         // A series setting written into the log fills its type's pairs
         // whole, at its event; one put beside the writer marks them
@@ -500,7 +501,14 @@ impl Projection {
         for ty in series_types {
             self.rebuild_series(&ty);
         }
-        for ty in live_series {
+        redeclared.extend(live_series);
+        if declared {
+            redeclared.extend(self.declared().filter_map(|d| match d {
+                Declaration::Type(t) => Some(t.name.clone()),
+                _ => None,
+            }));
+        }
+        for ty in redeclared {
             self.mark_series(&ty);
         }
         // The order index follows the head: every record whose latest
@@ -660,15 +668,22 @@ impl Projection {
             .map(|h| h.record(&self.bases))
     }
 
-    /// The pairs `ty`'s series setting at the head asks for, under its
-    /// declaration at the head.
+    /// The declarations in force at the head.
+    fn declared(&self) -> impl Iterator<Item = &Declaration> {
+        (self.declarations.values())
+            .filter_map(|h| h.latest())
+            .map(|d| &d.declaration)
+    }
+
+    /// [`engines::series_pairs`] of `ty` at the head.
     fn series_pairs(&self, ty: &TypeName) -> Vec<SeriesPair> {
         let declared = engines::kept_view(ty).unwrap_or_else(|| ty.clone());
         let Some(decl) = self.type_at(&declared, Some(Position(u64::MAX))) else {
             return Vec::new();
         };
         let setting = self.series_setting_at(ty);
-        engines::series_pairs(decl, setting.as_ref().and_then(engines::setting_value))
+        let setting = setting.as_ref().and_then(engines::setting_value);
+        engines::series_pairs(decl, self.declared(), setting)
     }
 
     /// Fill `ty`'s series pairs whole from its head records, and write them
@@ -689,9 +704,8 @@ impl Projection {
         self.walk_type(ty);
     }
 
-    /// Mark the pairs `ty`'s series setting asks for as building, and
-    /// leave those it no longer names out; a pair still named and already
-    /// kept stays kept.
+    /// Mark the pairs asked for `ty` as building, and leave the rest out; a
+    /// pair still asked for and already kept stays kept.
     fn mark_series(&mut self, ty: &TypeName) {
         let named = self.series_pairs(ty);
         let mut state = self.series_state(ty);

@@ -13,7 +13,8 @@ use std::sync::Arc;
 
 use lakelands_api::engine::{Choose, Declared, Look, ProjectionView};
 use lakelands_api::seam::{
-    LOOKUP_INDEX_SETTING, SERIES_INDEX_SETTING, SORT_INDEX_SETTING, VIEW_KEPT_SETTING,
+    LOOKUP_INDEX_SETTING, SERIES_INDEX_SETTING, SETTING_TYPE, SORT_INDEX_SETTING,
+    VIEW_KEPT_SETTING, series_field,
 };
 use lakelands_api::write::Declaration;
 use lakelands_api::{FieldName, Position, RecordKey, Result, TypeName};
@@ -101,7 +102,7 @@ pub(crate) async fn finish(lake: &Arc<Lake>, ty: &TypeName, kind: Kind) -> Resul
         return Ok(());
     }
     if let Kind::Series = kind {
-        // A pair is the host's, and a type's own: no kept name holds one.
+        // A pair is a type's own: no kept name holds one.
         let (tx, rx) = tokio::sync::oneshot::channel();
         road::send(
             lake,
@@ -160,9 +161,6 @@ pub(crate) fn owed(_lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dy
             }
             continue;
         }
-        if !view.series(&t.name)?.building.is_empty() {
-            owed.push(Box::new(Build::new(t.name.clone(), Kind::Series)));
-        }
         for name in engines::ordered_names(&t.name) {
             let chosen = view.chosen(&name)?;
             if !chosen.setting_building.is_empty() {
@@ -176,6 +174,7 @@ pub(crate) fn owed(_lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dy
             }
         }
     }
+    owed.extend(series_owed(_lake, view)?);
     kept.sort_by_key(|(depth, _)| *depth);
     drops.sort_by_key(|(depth, _)| *depth);
     owed.extend(
@@ -188,6 +187,43 @@ pub(crate) fn owed(_lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dy
             .map(|(_, v)| Box::new(Build::new(v, Kind::Kept)) as Box<dyn Job>),
     );
     Ok(owed)
+}
+
+/// The series builds owed, one for each type [`series_wanted`] names: an
+/// open's, and a declaration's, whose answer does not wait for them.
+pub(crate) fn series_owed(_lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dyn Job>>> {
+    Ok((series_wanted(view)?.into_iter())
+        .map(|(ty, _)| Box::new(Build::new(ty, Kind::Series)) as Box<dyn Job>)
+        .collect())
+}
+
+/// Each type with a series pair building, or one asked for that a
+/// projection built before holds no mark of; and the fields of the latter.
+fn series_wanted(view: &dyn ProjectionView) -> Result<Vec<(TypeName, Vec<FieldName>)>> {
+    let declared = view.declarations()?;
+    let reads = engines::DeclaredFor::of(declared.iter().map(|d| &d.declaration));
+    let mut out = Vec::new();
+    for d in &declared {
+        let t = match &d.declaration {
+            Declaration::Type(t) if t.view.is_none() => t,
+            _ => continue,
+        };
+        let setting = view.get(
+            &TypeName::from(SETTING_TYPE),
+            &RecordKey::from(engines::series_index_key(&t.name)),
+        )?;
+        let setting = setting.as_ref().and_then(engines::setting_value);
+        let state = view.series(&t.name)?;
+        let missing: Vec<FieldName> = (engines::series_pairs(t, reads.read(&t.name), setting)
+            .iter())
+        .filter(|p| !state.kept.contains(p) && !state.building.contains(p))
+        .map(|p| series_field(p.order.as_str(), p.series.as_str()).into())
+        .collect();
+        if !missing.is_empty() || !state.building.is_empty() {
+            out.push((t.name.clone(), missing));
+        }
+    }
+    Ok(out)
 }
 
 /// The view `ty` and every view it reads through, in the order their
@@ -382,12 +418,7 @@ impl Job for Build {
                 let state = view.series(&self.ty)?;
                 self.started = state.started;
                 (state.building.iter())
-                    .map(|p| {
-                        FieldName::from(lakelands_api::seam::series_field(
-                            p.order.as_str(),
-                            p.series.as_str(),
-                        ))
-                    })
+                    .map(|p| series_field(p.order.as_str(), p.series.as_str()).into())
                     .collect()
             }
             Kind::Kept => Vec::new(),
@@ -408,6 +439,19 @@ impl Job for Build {
             // and its cursor is none again: the rows the take-back
             // cleared lie before the key in hand.
             Kind::Series => {
+                // A projection built before holds no mark of its triggers'
+                // pairs: started under the writer, so a setting written
+                // since the job was sent decides.
+                if self.fields.is_empty() {
+                    let wanted = series_wanted(&*t.engine.view(None)?)?;
+                    let mine = wanted.into_iter().filter(|(ty, _)| *ty == self.ty);
+                    for field in mine.flat_map(|(_, missing)| missing) {
+                        let start = Choose::Start(field);
+                        t.engine.projection().choose_order(&self.ty, &start)?;
+                    }
+                    self.walk(t.lake(), &*t.engine.view(None)?)?;
+                    t.undescribe();
+                }
                 let started = {
                     let view = t.engine.view(None)?;
                     view.series(&self.ty)?.started

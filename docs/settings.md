@@ -21,7 +21,7 @@ Keeps an order index on these fields, so a page ordered by one of them reads its
 
 ### `series_index.<type>`
 
-Keeps an order index within each series, so a read of one series' window seeks straight to it.
+Keeps an order index within each series, so a read of one series' window seeks straight to it. Without the setting the lake keeps the pair a trigger that reads `preceding`, `highest` or `lowest` needs; a list is the whole of it, and `null` or an empty list keeps none.
 
 - **Takes:** a list of pairs of the type's fields, the series field first, as [["symbol", "at"]]: its series field is text, reference, number or decimal, its order field text, number, decimal, boolean, date-time, date or reference.
 - **Default:** `null`.

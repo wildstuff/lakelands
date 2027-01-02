@@ -310,6 +310,8 @@ pub struct Lake {
     /// what the log and the lists leave owed is sent then, as an open
     /// sends it (`crate::build::owed`, 097).
     regained: AtomicBool,
+    /// Whether an append declared something since a turn's end looked.
+    pub(crate) declared: AtomicBool,
     /// Whether an append closed a quarantined entry with its erase
     /// (`erase_on_close`, 115): the turn's end sends the restate it owes.
     pub(crate) erased: AtomicBool,

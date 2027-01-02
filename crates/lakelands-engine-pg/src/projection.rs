@@ -1341,6 +1341,10 @@ pub(crate) fn relook(
             db.execute(&statement, &[&ty, &f])?;
         }
     }
+    // A trigger that came or went moves the pairs of the type it is on.
+    for ty in engines::series_moved(kept, moved, |ty| series_of(db, names, ty))? {
+        mark_series(db, names, ty)?;
+    }
     Ok(())
 }
 
@@ -1476,10 +1480,10 @@ pub(crate) fn analyze(db: &mut Db, names: &Names) -> Result<()> {
     db.batch(&format!("ANALYZE {}", tables.join(", ")))
 }
 
-/// Mark the pairs `ty`'s `series_index` setting asks for as building, and
-/// leave the pairs it no longer names out: a read keeps the old road until
+/// Mark the pairs [`engines::series_pairs`] asks for `ty` as building, and
+/// leave the pairs no longer asked for out: a read keeps the old road until
 /// each pair's `Keep`, and the fold keeps a building pair's rows from its
-/// `Start`. A pair still named and already kept stays kept.
+/// `Start`. A pair still asked for and already kept stays kept.
 pub(crate) fn mark_series(db: &mut Db, names: &Names, ty: &TypeName) -> Result<()> {
     let Some(decl) = type_at(db, names, ty, None)? else {
         return Ok(());
@@ -1490,7 +1494,8 @@ pub(crate) fn mark_series(db: &mut Db, names: &Names, ty: &TypeName) -> Result<(
         &TypeName::from(SETTING_TYPE),
         &RecordKey::from(engines::series_index_key(ty)),
     )?;
-    let named = engines::series_pairs(&decl, setting.as_ref().and_then(engines::setting_value));
+    let setting = setting.as_ref().and_then(engines::setting_value);
+    let named = engines::series_pairs(&decl, &head_declarations(db, names)?, setting);
     let mut state = series_of(db, names, ty)?;
     for field in engines::mark_pairs(&mut state, named) {
         let _ = drop_chosen(db, names, ty, &field, None, u32::MAX)?;
@@ -1499,9 +1504,8 @@ pub(crate) fn mark_series(db: &mut Db, names: &Names, ty: &TypeName) -> Result<(
 }
 
 /// Fill `ty`'s series pairs whole from its head records, under its setting
-/// and declaration at the head, and write them kept: a fold from the log
-/// makes a pair whole at its event rather than marking it for a build. A
-/// setting taken back leaves no pair and drops their rows.
+/// and declarations at the head, and write them kept: a fold from the log
+/// makes a pair whole at its event rather than marking it for a build.
 pub(crate) fn rebuild_series(db: &mut Db, names: &Names, ty: &TypeName) -> Result<()> {
     // A fold from the log makes the pairs whole, so a build may go on from
     // its cursor; the count goes on rather than back, so a build never
@@ -1528,7 +1532,8 @@ pub(crate) fn rebuild_series(db: &mut Db, names: &Names, ty: &TypeName) -> Resul
         &TypeName::from(SETTING_TYPE),
         &RecordKey::from(engines::series_index_key(ty)),
     )?;
-    let pairs = engines::series_pairs(&decl, setting.as_ref().and_then(engines::setting_value));
+    let setting = setting.as_ref().and_then(engines::setting_value);
+    let pairs = engines::series_pairs(&decl, &head_declarations(db, names)?, setting);
     let state = SeriesState {
         kept: pairs,
         building: Vec::new(),

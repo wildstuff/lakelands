@@ -836,6 +836,7 @@ fn type_description() -> TypeDescription {
             series: "paid".into(),
             order: "due".into(),
             state: SeriesToldState::Building,
+            by_lake: true,
         }],
     }
 }
@@ -1733,6 +1734,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 series: "paid".into(),
                 order: "due".into(),
                 state: SeriesToldState::Building,
+                by_lake: true,
             }),
         ),
         ("field_description", members(&field_description())),

@@ -108,7 +108,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         range: "a list of pairs of the type's fields, the series field first, as [[\"symbol\", \"at\"]]: its series field is text, reference, number or decimal, its order field text, number, decimal, boolean, date-time, date or reference",
-        says: "Keeps an order index within each series, so a read of one series' window seeks straight to it.",
+        says: "Keeps an order index within each series, so a read of one series' window seeks straight to it. Without the setting the lake keeps the pair a trigger that reads `preceding`, `highest` or `lowest` needs; a list is the whole of it, and `null` or an empty list keeps none.",
         cost: "each pair indexed costs a write a median 8.9 µs on SQLite at 100 000 records, 16.2 → 28.2 µs (measured), and an order field's 11 % on PostgreSQL; naming one fills it beside the writer, a chunk of `order_chunk` records a turn, and taking it back clears its rows whole in that write",
         ..lake("series_index", PerType::Only, "null")
     },

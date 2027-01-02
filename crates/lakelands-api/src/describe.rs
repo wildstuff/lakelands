@@ -151,8 +151,8 @@ pub struct TypeDescription {
     pub lineage: TypeLineage,
     /// Lifecycle: version and shape.
     pub lifecycle: TypeLifecycle,
-    /// The series pairs its `series_index.<type>` setting asks for, and
-    /// whether each pair's rows are whole: told to a holder of `schema`
+    /// The series pairs its `series_index.<type>` setting, or without one
+    /// its triggers, ask for, and whether each pair's rows are whole: told to a holder of `schema`
     /// who reads both fields, at the head only, as `chosen` is
     /// (`docs/decisions/097-a-read-in-a-window-walks-its-window.md` §How a
     /// lake with records gets it).
@@ -493,8 +493,8 @@ pub struct SortedWhole {
     pub millis: u64,
 }
 
-/// One series pair a type's `series_index.<type>` setting asks for, and
-/// whether its rows are whole
+/// One series pair the lake keeps or is filling for a type, and whether
+/// its rows are whole
 /// (`docs/decisions/097-a-read-in-a-window-walks-its-window.md` §The
 /// series index).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -505,6 +505,10 @@ pub struct SeriesTold {
     pub order: FieldName,
     /// Whether the pair's rows are whole.
     pub state: SeriesToldState,
+    /// Whether the lake keeps the pair for a trigger, no setting naming
+    /// it; said to a reader who is told the setting.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_lake: bool,
 }
 
 /// Whether a series pair's rows are whole.
